@@ -9,7 +9,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
   faPlus,
-  faSpinner,
   faSearch,
   faTrashAlt,
 } from "@fortawesome/free-solid-svg-icons";
@@ -32,6 +31,7 @@ import WarehouseLookupModal from "../../../Lookup/SearchWareMast.jsx";
 import LocationLookupModal from "../../../Lookup/SearchLocation.jsx";
 import COAMastLookupModal from "../../../Lookup/SearchCOAMast.jsx";
 import GlobalLookupModalv1 from "../../../Lookup/SearchGlobalLookupv1.jsx";
+import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 
 // Configuration
@@ -458,19 +458,6 @@ useEffect(() => {
     }
   }, [glCurrMode, glCurrDefault, currCode]);
 
-  const LoadingSpinner = () => (
-    <div className="global-tran-spinner-main-div-ui">
-      <div className="global-tran-spinner-sub-div-ui">
-        <FontAwesomeIcon
-          icon={faSpinner}
-          spin
-          size="2x"
-          className="text-blue-500 mb-2"
-        />
-        <p>Please wait...</p>
-      </div>
-    </div>
-  );
 
   // ==========================
   // INITIAL LOAD / RESET
@@ -2730,7 +2717,6 @@ const itemAmountValue = parsedItemAmount || Number((quantityValue * unitCostValu
 
   return (
     <div className="global-tran-main-div-ui">
-      {showSpinner && <LoadingSpinner />}
 
       <div className="global-tran-headerToolbar-ui">
         <Header
@@ -3331,6 +3317,7 @@ const itemAmountValue = parsedItemAmount || Number((quantityValue * unitCostValu
           data={globalLookupRow}
           btnCaption="Get Selected Items"
           title="MS Location Balance"
+          stockLayers="MS"
           endpoint={globalLookupHeader}
           onClose={handleCloseMSLookup}
           onCancel={() => updateState({ msLookupModalOpen: false })}

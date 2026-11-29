@@ -915,6 +915,7 @@ const fetchTranData = async (documentNo, branchCode,direction='') => {
 
    
     updateTotalsDisplay(retrievedDetailRows);
+    return data;
 
   } catch (error) {
     console.error("Error fetching transaction data:", error);
@@ -1257,7 +1258,7 @@ const handleDeleteRow = (index) => {
                const responseDocNo =  response.data[0].joNo;
                const responseDocId =  response.data[0].joId;
      
-               await fetchTranData(responseDocNo,branchCode);
+               const savedDocument = await fetchTranData(responseDocNo, branchCode);
      
      
          
@@ -1266,10 +1267,21 @@ const handleDeleteRow = (index) => {
                                isZero
                                  ? () => updateState({ showSignatoryModal: true })                  
                                  : () => handleSaveAndPrint(responseDocId); 
-                             useSwalshowSaveSuccessDialog(
-                               handleReset,          
-                               onSaveAndPrint       
-                             );
+        const canNotifySavedDocument =
+          Boolean(savedDocument?.joId)
+          && (hsDoc?.docApp === "Y" || maxApprovalLevel > 0)
+          && !["A", "NA"].includes(String(savedDocument?.appStat || "NA").trim().toUpperCase())
+          && savedDocument?.joStatus !== "CANCELLED";
+
+        useSwalshowSaveSuccessDialog(handleReset, onSaveAndPrint, undefined, {
+          onNotify: canNotifySavedDocument ? () => handleNotify({
+            savedId: savedDocument.joId,
+            savedNo: savedDocument.joNo || responseDocNo,
+            savedBranch: savedDocument.branchCode || branchCode,
+            savedAppLevel: savedDocument.appLevel,
+            alreadyConfirmed: true,
+          }) : undefined,
+        });
      
            }
      
@@ -1357,23 +1369,30 @@ const handleDeleteRow = (index) => {
     updateState({ showAttachModal: true });
   };
 
-  const handleNotify = async () => {
-    if (!documentID) return;
+  const handleNotify = async ({
+    savedId = documentID,
+    savedNo = documentNo,
+    savedBranch = branchCode,
+    savedAppLevel = appLevel,
+    alreadyConfirmed = false,
+  } = {}) => {
+    if (!savedId) return;
 
-    const confirm = await useSwalProceedConfirm(
-      "Notify Approver?",
-      `Do you want to notify the 1st Level Approver for JO ${documentNo || documentID}?`,
-      "Yes, notify",
-    );
-
-    if (!confirm?.isConfirmed) return;
+    if (!alreadyConfirmed) {
+      const confirm = await useSwalProceedConfirm(
+        "Notify Approver?",
+        `Do you want to notify the 1st Level Approver for JO ${savedNo || savedId}?`,
+        "Yes, notify",
+      );
+      if (!confirm?.isConfirmed) return;
+    }
 
     updateState({ showSpinner: true });
 
     try {
       const payload = {
         json_data: {
-          tranIds: String(documentID),
+          tranIds: String(savedId),
           userCode,
           userName: currentUserRow?.userName || "",
           appLevel: currentUserRow?.joAppLevel || "",
@@ -1387,11 +1406,11 @@ const handleDeleteRow = (index) => {
 
       await useSwalSuccessAlert(
         "JO Notified",
-        `JO ${documentNo || documentID} has been notified to its Approver.`,
+        `JO ${savedNo || savedId} has been notified to its Approver.`,
       );
 
-      if (Number(appLevel) === -1 && documentNo && branchCode) {
-        await fetchTranData(documentNo, branchCode);
+      if (Number(savedAppLevel) === -1 && savedNo && savedBranch) {
+        await fetchTranData(savedNo, savedBranch);
       }
     } catch (error) {
       console.error("Notify JO approver failed:", error);

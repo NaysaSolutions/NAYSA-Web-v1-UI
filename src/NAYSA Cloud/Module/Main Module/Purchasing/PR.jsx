@@ -911,6 +911,7 @@ const fetchTranData = async (documentNo, branchCode,direction='') => {
 
    
     updateTotals(retrievedDetailRows);
+    return data;
 
   } catch (error) {
     console.error("Error fetching transaction data:", error);
@@ -1773,7 +1774,7 @@ if (field === 'prStatus') {
           const responseDocNo =  response.data[0].prNo;
           const responseDocId =  response.data[0].prId;
 
-          await fetchTranData(responseDocNo,branchCode);
+          const savedDocument = await fetchTranData(responseDocNo, branchCode);
 
 
     
@@ -1782,10 +1783,21 @@ if (field === 'prStatus') {
                           isZero
                             ? () => updateState({ showSignatoryModal: true })                  
                             : () => handleSaveAndPrint(responseDocId); 
-                        useSwalshowSaveSuccessDialog(
-                          handleReset,          
-                          onSaveAndPrint       
-                        );
+        const canNotifySavedDocument =
+          Boolean(savedDocument?.prId)
+          && hsDoc?.docApp === "Y"
+          && !["A", "NA"].includes(String(savedDocument?.appStat || "NA").trim().toUpperCase())
+          && savedDocument?.prStatus !== "CANCELLED";
+
+        useSwalshowSaveSuccessDialog(handleReset, onSaveAndPrint, undefined, {
+          onNotify: canNotifySavedDocument ? () => handleNotify({
+            savedId: savedDocument.prId,
+            savedNo: savedDocument.prNo || responseDocNo,
+            savedBranch: savedDocument.branchCode || branchCode,
+            savedAppLevel: savedDocument.appLevel,
+            alreadyConfirmed: true,
+          }) : undefined,
+        });
 
       }
 
@@ -1837,23 +1849,30 @@ const handleHeaderStatusChange = (value) => {
 
 
 
-  const handleNotify = async () => {
-    if (!documentID) return;
+  const handleNotify = async ({
+    savedId = documentID,
+    savedNo = documentNo,
+    savedBranch = branchCode,
+    savedAppLevel = appLevel,
+    alreadyConfirmed = false,
+  } = {}) => {
+    if (!savedId) return;
 
-    const confirm = await useSwalProceedConfirm(
-      "Notify Approver?",
-      `Do you want to notify the 1st Level Approver for PR ${documentNo || documentID}?`,
-      "Yes, notify",
-    );
-
-    if (!confirm?.isConfirmed) return;
+    if (!alreadyConfirmed) {
+      const confirm = await useSwalProceedConfirm(
+        "Notify Approver?",
+        `Do you want to notify the 1st Level Approver for PR ${savedNo || savedId}?`,
+        "Yes, notify",
+      );
+      if (!confirm?.isConfirmed) return;
+    }
 
     updateState({ showSpinner: true });
 
     try {
       const payload = {
         json_data: {
-          tranIds: String(documentID),
+          tranIds: String(savedId),
           userCode,
           userName: currentUserRow?.userName || "",
           appLevel: currentUserRow?.prAppLevel || "",
@@ -1867,11 +1886,11 @@ const handleHeaderStatusChange = (value) => {
 
       await useSwalSuccessAlert(
         "PR Notified",
-        `PR ${documentNo || documentID} has been notified to its Approver.`,
+        `PR ${savedNo || savedId} has been notified to its Approver.`,
       );
 
-      if (Number(appLevel) === -1 && documentNo && branchCode) {
-        await fetchTranData(documentNo, branchCode);
+      if (Number(savedAppLevel) === -1 && savedNo && savedBranch) {
+        await fetchTranData(savedNo, savedBranch);
       }
     } catch (error) {
       console.error("Notify PR approver failed:", error);

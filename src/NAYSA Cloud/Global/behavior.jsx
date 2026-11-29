@@ -191,8 +191,11 @@ export const useSwalReturnSummary = ({ icon = "info", title = "", message = "" }
 export const useSwalshowSaveSuccessDialog = (
   onConfirm,
   onPrint,
-  onComplete
+  onComplete,
+  { onNotify } = {}
 ) => {
+  const hasNotify = typeof onNotify === "function";
+  let notifySelected = false;
   Swal.fire({
     title: "",
     text: "",
@@ -217,7 +220,7 @@ export const useSwalshowSaveSuccessDialog = (
     reverseButtons: false,
     buttonsStyling: false,
 
-    width: 430,
+    width: hasNotify ? 470 : 430,
     padding: "0",
     background: "#ffffff",
 
@@ -225,7 +228,9 @@ export const useSwalshowSaveSuccessDialog = (
     timerProgressBar: true,
 
     customClass: {
-      popup: "swal-save-dialog-popup",
+      popup: hasNotify
+        ? "swal-save-dialog-popup swal-save-dialog-with-notify"
+        : "swal-save-dialog-popup",
       htmlContainer: "swal-save-dialog-html",
       actions: "swal-save-dialog-actions",
       confirmButton: "swal-save-dialog-confirm",
@@ -243,6 +248,19 @@ export const useSwalshowSaveSuccessDialog = (
 
     didOpen: () => {
       const popup = Swal.getPopup();
+      const actions = Swal.getActions();
+
+      if (hasNotify && actions) {
+        const notifyButton = document.createElement("button");
+        notifyButton.type = "button";
+        notifyButton.textContent = "Notify";
+        notifyButton.className = "swal-save-dialog-confirm";
+        notifyButton.addEventListener("click", () => {
+          notifySelected = true;
+          Swal.close();
+        }, { once: true });
+        actions.append(notifyButton);
+      }
 
       if (popup) {
         popup.style.borderRadius = "18px";
@@ -261,7 +279,9 @@ export const useSwalshowSaveSuccessDialog = (
       }
     },
   }).then((result) => {
-    if (result.isConfirmed && typeof onConfirm === "function") {
+    if (notifySelected) {
+      return onNotify();
+    } else if (result.isConfirmed && typeof onConfirm === "function") {
       onConfirm();
     } else if (result.isDenied && typeof onPrint === "function") {
       onPrint();

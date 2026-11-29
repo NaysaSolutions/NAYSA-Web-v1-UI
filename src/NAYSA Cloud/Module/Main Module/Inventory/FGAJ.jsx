@@ -3343,6 +3343,7 @@ return (
                 data={globalLookupRow}
                 btnCaption="Get Selected Items"
                 title="FG Location Balance"
+                stockLayers={!itemSingleSelect && !["BB", "IG"].includes(selectedAJType) ? "FG" : false}
                 endpoint={globalLookupHeader}
                 onClose={handleCloseMSLookup}
                 onCancel={() => updateState({ msLookupModalOpen: false })}

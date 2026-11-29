@@ -8,6 +8,8 @@ import SearchRMInvCateg from "@/NAYSA Cloud/Lookup/SearchRMInvCateg.jsx";
 import SearchRMInvClass from "@/NAYSA Cloud/Lookup/SearchRMInvClass.jsx";
 // import SearchRMSubClass from "@/NAYSA Cloud/Lookup/SearchRMSubClass.jsx";
 import SearchUOM from "@/NAYSA Cloud/Lookup/SearchUOM.jsx";
+import SearchVendMast from "@/NAYSA Cloud/Lookup/SearchVendMast.jsx";
+import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import ItemMastLookupModal from "@/NAYSA Cloud/Lookup/SearchItemMast.jsx";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -112,6 +114,13 @@ const RMMast_SetupTab = ({
   const lockUsedFields = !isNewRecord && isUsed;
 
   const [isCategOpen, setIsCategOpen] = useState(false);
+  const [isPayeeOpen, setIsPayeeOpen] = useState(false);
+  const { companyInfo } = useAuth();
+  const priceDecimals = Number(companyInfo?.pur_decuprice ?? 2);
+  const [editingPrice, setEditingPrice] = useState(false);
+  const formattedPrice = String(form.stdPoPrice ?? "").trim() === ""
+    ? ""
+    : (Number(form.stdPoPrice) || 0).toFixed(priceDecimals);
   const [isClassOpen, setIsClassOpen] = useState(false);
   const [isItemLookupOpen, setIsItemLookupOpen] = useState(false);
   const [uomTarget, setUomTarget] = useState(null); // "uom" | "uom2"
@@ -460,11 +469,45 @@ const RMMast_SetupTab = ({
                     <FieldRenderer
                       label="Standard PO Price"
                       type="number"
-                      value={form.stdPoPrice || ""}
+                      value={editingPrice ? form.stdPoPrice ?? "" : formattedPrice}
+                      step="any"
+                      min={0}
+                      onFocus={() => setEditingPrice(true)}
                       onChange={(v) => onChangeForm({ stdPoPrice: getValue(v) })}
+                      onBlur={() => {
+                        setEditingPrice(false);
+                        onChangeForm({ stdPoPrice: formattedPrice });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
                       readOnly={isReadOnly}
                       disabled={isDisabled}
                     />
+                    <FieldRenderer
+                      label="Purchasing Standard"
+                      type="select"
+                      value={form.purchasingStandard || "LAST"}
+                      options={[
+                        { value: "LAST", label: "Last Purchase Price" },
+                        { value: "STANDARD", label: "Standard PO Price" },
+                      ]}
+                      onChange={(v) => onChangeForm({ purchasingStandard: getValue(v) })}
+                      disabled={isReadOnly || isDisabled}
+                    />
+                    <FieldRenderer
+                      label="Payee"
+                      type="lookup"
+                      value={form.lastPurFrom || ""}
+                      onLookup={() => setIsPayeeOpen(true)}
+                      onClear={() => onChangeForm({ lastPurFrom: "", payeeName: "" })}
+                      editableLookup
+                      disabled={isReadOnly || isDisabled}
+                    />
+                    <FieldRenderer label="Payee Name" type="text" value={form.payeeName || ""} readOnly disabled />
                     <FieldRenderer
                       label="Min Order Qty"
                       type="number"
@@ -602,6 +645,15 @@ const RMMast_SetupTab = ({
           setUomTarget(null);
         }}
       />
+      {isPayeeOpen && (
+        <SearchVendMast
+          isOpen={isPayeeOpen}
+          onClose={(vendor) => {
+            setIsPayeeOpen(false);
+            if (vendor?.vendCode) onChangeForm({ lastPurFrom: vendor.vendCode, payeeName: vendor.vendName || "" });
+          }}
+        />
+      )}
       <ItemMastLookupModal
         isOpen={isItemLookupOpen}
         endpoint="/lookupRMMast"

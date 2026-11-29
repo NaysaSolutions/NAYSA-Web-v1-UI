@@ -123,6 +123,7 @@ const ItemMastLookupModal = ({
   tranType=null,
   method = "get",
   selectedItems: externalSelectedItems = [],
+  allowedItemCodes,
 }) => {
   const { companyInfo, currentUserRow } = useAuth();
 
@@ -260,8 +261,11 @@ const ItemMastLookupModal = ({
   });
 
   const records = useMemo(() => {
-    return Array.isArray(apiRows) ? apiRows : [];
-  }, [apiRows]);
+    const rows = Array.isArray(apiRows) ? apiRows : [];
+    return allowedItemCodes
+      ? rows.filter((row) => allowedItemCodes.has(String(row.itemCode ?? row.item_code ?? "").trim().toUpperCase()))
+      : rows;
+  }, [apiRows, allowedItemCodes]);
 
   const hasActiveFilters =
     searchTerm !== "" ||

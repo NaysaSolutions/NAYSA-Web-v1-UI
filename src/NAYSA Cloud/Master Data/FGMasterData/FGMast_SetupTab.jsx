@@ -8,6 +8,8 @@ import SearchFGInvCateg from "@/NAYSA Cloud/Lookup/SearchFGInvCateg.jsx";
 import SearchFGInvClass from "@/NAYSA Cloud/Lookup/SearchFGInvClass.jsx";
 import ItemMastLookupModal from "@/NAYSA Cloud/Lookup/SearchItemMast.jsx";
 import SearchUOM from "@/NAYSA Cloud/Lookup/SearchUOM.jsx";
+import SearchVendMast from "@/NAYSA Cloud/Lookup/SearchVendMast.jsx";
+import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 
 const SectionHeader = ({ title }) => (
   <div className="mb-3">
@@ -121,6 +123,13 @@ const FGMast_SetupTab = ({
   const lockUsedFields = !isNewRecord && isUsed;
 
   const [isCategOpen, setIsCategOpen] = useState(false);
+  const [isPayeeOpen, setIsPayeeOpen] = useState(false);
+  const { companyInfo } = useAuth();
+  const priceDecimals = Number(companyInfo?.pur_decuprice ?? 2);
+  const [editingPrice, setEditingPrice] = useState(false);
+  const formattedPrice = String(form.stdPoPrice ?? "").trim() === ""
+    ? ""
+    : (Number(form.stdPoPrice) || 0).toFixed(priceDecimals);
   const [isClassOpen, setIsClassOpen] = useState(false);
   const [isItemLookupOpen, setIsItemLookupOpen] = useState(false);
   const [uomTarget, setUomTarget] = useState(null);
@@ -479,10 +488,34 @@ const FGMast_SetupTab = ({
                     <FieldRenderer
                       label="Standard PO Price"
                       type="number"
-                      value={form.stdPoPrice || ""}
+                      value={editingPrice ? form.stdPoPrice ?? "" : formattedPrice}
+                      step="any"
+                      min={0}
+                      onFocus={() => setEditingPrice(true)}
                       onChange={(v) => onChangeForm({ stdPoPrice: getValue(v) })}
+                      onBlur={() => {
+                        setEditingPrice(false);
+                        onChangeForm({ stdPoPrice: formattedPrice });
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
                       readOnly={isReadOnly}
                       disabled={isDisabled}
+                    />
+                    <FieldRenderer
+                      label="Purchasing Standard"
+                      type="select"
+                      value={form.purchasingStandard || "LAST"}
+                      options={[
+                        { value: "LAST", label: "Last Purchase Price" },
+                        { value: "STANDARD", label: "Standard PO Price" },
+                      ]}
+                      onChange={(v) => onChangeForm({ purchasingStandard: getValue(v) })}
+                      disabled={isReadOnly || isDisabled}
                     />
                     <FieldRenderer
                       label="Plant Type"
@@ -606,8 +639,10 @@ const FGMast_SetupTab = ({
                         label="Payee"
                         type="lookup"
                         value={form.payeeCode || ""}
-                        onChange={(v) => onChangeForm({ payeeCode: getValue(v) })}
-                        onLookup={() => { }}
+                        onLookup={() => setIsPayeeOpen(true)}
+                        onClear={() => onChangeForm({ payeeCode: "", payeeName: "" })}
+                        editableLookup
+                        lookupDisabled={isReadOnly || isDisabled}
                         readOnly={isReadOnly}
                         disabled={isDisabled}
                       />
@@ -658,6 +693,15 @@ const FGMast_SetupTab = ({
           if (selected) onChangeForm({ classCode: selected.code, className: selected.description });
         }}
       />
+      {isPayeeOpen && (
+        <SearchVendMast
+          isOpen={isPayeeOpen}
+          onClose={(vendor) => {
+            setIsPayeeOpen(false);
+            if (vendor?.vendCode) onChangeForm({ payeeCode: vendor.vendCode, payeeName: vendor.vendName || "" });
+          }}
+        />
+      )}
       <ItemMastLookupModal
         isOpen={isItemLookupOpen}
         endpoint="/lookupFGMast"

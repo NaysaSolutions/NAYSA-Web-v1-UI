@@ -260,7 +260,7 @@ const TimelineStep = ({ marker, markerClass, lineClass, isLast, accentClass, chi
   </li>
 );
 
-const ApprovalLevelCard = ({ approval, isLast, isCurrent }) => {
+const ApprovalLevelCard = ({ approval, isLast, isCurrent, eligibleApprovers }) => {
   const state = getLevelState(approval, isCurrent);
   const marker = approval.isRejected ? (
     <XCircle size={17} strokeWidth={2.4} />
@@ -307,6 +307,23 @@ const ApprovalLevelCard = ({ approval, isLast, isCurrent }) => {
           />
         </Field>
       </div>
+      {eligibleApprovers && (
+        <div className="mt-2 border-t border-slate-100 pt-2">
+          <Field label="Eligible Approvers">
+            {eligibleApprovers.length ? (
+              <ul className="flex flex-wrap gap-1.5">
+                {eligibleApprovers.map(({ userCode, userName }) => (
+                  <li key={userCode} className="rounded border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-800">
+                    {userName || userCode}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span className="text-slate-500">No eligible approvers configured</span>
+            )}
+          </Field>
+        </div>
+      )}
     </TimelineStep>
   );
 };
@@ -450,7 +467,7 @@ const GlobalApprovalStatus = ({
   const tabRefs = useRef({});
   const transactionKey = `${String(docType).toUpperCase()}:${tranId}`;
   const requiresFreshStatus = Boolean(
-    isOpen && tranId && ["PR", "PO", "JO", "CV"].includes(String(docType).toUpperCase()),
+    isOpen && tranId && ["PR", "PO", "JO", "CAN", "CV"].includes(String(docType).toUpperCase()),
   );
   const isReady = !requiresFreshStatus || loadedTransactionKey === transactionKey;
 
@@ -458,7 +475,7 @@ const GlobalApprovalStatus = ({
     let active = true;
     const loadStatus = async () => {
       setTransactionApproval(null);
-      if (!isOpen || !tranId || !["PR", "PO", "JO", "CV"].includes(String(docType).toUpperCase())) {
+      if (!isOpen || !tranId || !["PR", "PO", "JO", "CAN", "CV"].includes(String(docType).toUpperCase())) {
         setLoadedTransactionKey("");
         return;
       }
@@ -507,7 +524,9 @@ const GlobalApprovalStatus = ({
     };
   }, [isOpen, isReady]);
 
-  const effectiveData = transactionApproval || data || EMPTY_DATA;
+  const effectiveData = String(docType).toUpperCase() === "CAN"
+    ? data || EMPTY_DATA
+    : transactionApproval || data || EMPTY_DATA;
   const effectiveMaxLevel = transactionApproval?.maxAppLevel ?? maxAppLevel;
   const effectiveStatus = transactionApproval?.status || status;
   const documentLabel = formatDocLabel(docType);
@@ -520,7 +539,8 @@ const GlobalApprovalStatus = ({
   const normalizedOverallStatus = normalizeStatus(effectiveStatus);
   const isOverallApproved =
     normalizedOverallStatus.includes("approved") &&
-    !normalizedOverallStatus.includes("not required");
+    !normalizedOverallStatus.includes("not required") &&
+    !normalizedOverallStatus.includes("partially approved");
   const hasDocumentApprovalActivity = approvalLevels.some(
     (approval) => approval.isApproved,
   );
@@ -765,6 +785,7 @@ const GlobalApprovalStatus = ({
                     <ApprovalLevelCard
                       key={approval.level}
                       approval={approval}
+                      eligibleApprovers={transactionApproval?.eligibleApprovers?.[approval.level]}
                       isCurrent={index === currentLevelIndex}
                       isLast={index === approvalLevels.length - 1}
                     />

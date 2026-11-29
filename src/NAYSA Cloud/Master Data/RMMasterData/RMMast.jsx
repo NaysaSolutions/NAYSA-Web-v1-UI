@@ -72,6 +72,8 @@ const emptyForm = {
 
     // last purchase
     lastPurFrom:   "",                  // lastpur_from
+    payeeName: "",
+    purchasingStandard: "LAST",
     lastPurDate:   "",                  // lastpur_date
     lastPurQty:    "0.000000",          // lastpur_qty
     lastPurPrice:  "0.000000",          // lastpur_price
@@ -373,6 +375,7 @@ const RMMast = () => {
                     stockValuation:     form.stockValuation  || null,
                     basePrice:          form.stdPoPrice      || null,
                     lastPurFrom:        form.lastPurFrom     || null,
+                    purchasingStandard: form.purchasingStandard,
                     lastPurDate:        form.lastPurDate     || null,
                     lastPurQty:         form.lastPurQty      || null,
                     lastPurPrice:       form.lastPurPrice    || null,

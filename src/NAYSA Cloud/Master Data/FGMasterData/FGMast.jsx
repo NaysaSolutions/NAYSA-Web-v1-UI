@@ -51,6 +51,7 @@ const emptyForm = {
     reOrderLevel: "0.000",
     sellingPrice: "0.0000",
     stdPoPrice: "0.000000",
+    purchasingStandard: "LAST",
     planType: "Purchased",
     shelfLife: "0",
     minOrderQty: "0.00",

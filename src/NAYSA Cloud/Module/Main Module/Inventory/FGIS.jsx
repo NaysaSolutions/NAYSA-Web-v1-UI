@@ -9,7 +9,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
   faPlus,
-  faSpinner,
   faSearch,
   faTrashAlt,
 } from "@fortawesome/free-solid-svg-icons";
@@ -32,6 +31,7 @@ import LocationLookupModal from "../../../Lookup/SearchLocation.jsx";
 import COAMastLookupModal from "../../../Lookup/SearchCOAMast.jsx";
 import WOLookupModal from "../../../Lookup/SearchWOIS.jsx";
 import GlobalLookupModalv1 from "../../../Lookup/SearchGlobalLookupv1.jsx";
+import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import ItemBrandMatrixLookupModal from "../../../Lookup/SearchItemBrandMatrix.jsx";
 
@@ -463,19 +463,6 @@ useEffect(() => {
     }
   }, [glCurrMode, glCurrDefault, currCode]);
 
-  const LoadingSpinner = () => (
-    <div className="global-tran-spinner-main-div-ui">
-      <div className="global-tran-spinner-sub-div-ui">
-        <FontAwesomeIcon
-          icon={faSpinner}
-          spin
-          size="2x"
-          className="text-blue-500 mb-2"
-        />
-        <p>Please wait...</p>
-      </div>
-    </div>
-  );
 
   // ==========================
   // INITIAL LOAD / RESET
@@ -1665,6 +1652,8 @@ useEffect(() => {
   };
 
   // When user clicks the "Add Line" button
+  const canAddFromWorkOrder = state.tranType === "PROD" && detailRows.length === 0;
+
   const handleAddRowClick = () => {
     if (isFormDisabled || state.isOpenReferenceWO) return;
 
@@ -1680,7 +1669,11 @@ useEffect(() => {
       return;
     }
 
-    // Toggle dropdown
+    if (!canAddFromWorkOrder) {
+      void handleOpenFGLookup();
+      return;
+    }
+
     setShowTypeDropdown((prev) => !prev);
   };
 
@@ -1728,6 +1721,7 @@ useEffect(() => {
 
   const handleOpenFGLookup = async () => {
     if (isFormDisabled || state.isOpenReferenceWO) return;
+    setShowTypeDropdown(false);
 
     if (!state.WHcode) {
       Swal.fire({
@@ -3940,7 +3934,6 @@ useEffect(() => {
 
   return (
     <div className="global-tran-main-div-ui">
-      {showSpinner && <LoadingSpinner />}
 
       <div className="global-tran-headerToolbar-ui">
         <Header
@@ -4437,7 +4430,7 @@ useEffect(() => {
           <div className="global-tran-tab-footer-main-div-ui">
             <div className="global-tran-tab-footer-button-div-ui">
               <div className="relative inline-block">
-                {showTypeDropdown && !state.isOpenReferenceWO && (
+                {showTypeDropdown && canAddFromWorkOrder && !state.isOpenReferenceWO && (
                   <div className="absolute bottom-[110%] left-0 z-[9999] mb-2 w-[220px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_10px_24px_rgba(15,23,42,0.16)] dark:border-slate-700 dark:bg-slate-800">
                     <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-700">
                       <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-slate-500">
@@ -4467,7 +4460,7 @@ useEffect(() => {
                         </span>
                       </button>
 
-                      {state.tranType === "PROD" && detailRows.length === 0 && (
+                      {canAddFromWorkOrder && (
     <>
         <div className="my-1.5 border-t border-slate-100 dark:border-slate-700" />
 
@@ -4788,6 +4781,7 @@ useEffect(() => {
           data={globalLookupRow}
           btnCaption="Get Selected Items"
           title="FG Location Balance"
+          stockLayers="FG"
           endpoint={globalLookupHeader}
           onClose={handleCloseFGLookup}
           onCancel={() => updateState({ msLookupModalOpen: false })}

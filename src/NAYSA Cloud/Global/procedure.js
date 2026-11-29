@@ -12,7 +12,7 @@ import {
 
 
 
-export const applyLastPurchasePrices = async (rows, branchCode, defaultInvType = "") => {
+export const applyLastPurchasePrices = async (rows, branchCode, defaultInvType = "", { usePurchasingStandard = false } = {}) => {
   const sourceRows = Array.isArray(rows) ? rows : [];
   const groups = new Map();
 
@@ -31,6 +31,7 @@ export const applyLastPurchasePrices = async (rows, branchCode, defaultInvType =
         branchCode,
         invType,
         itemCodeList: [...itemCodes],
+        ...(usePurchasingStandard && { usePurchasingStandard }),
       });
 
       (response?.data || []).forEach((priceRow) => {

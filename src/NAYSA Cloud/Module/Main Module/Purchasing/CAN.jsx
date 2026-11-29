@@ -5026,6 +5026,7 @@ export const CAN = () => {
           remarks={remarks}
           maxAppLevel={requiredAppLevel}
           data={approvalData}
+          tranId={canId}
         />
       )}
 

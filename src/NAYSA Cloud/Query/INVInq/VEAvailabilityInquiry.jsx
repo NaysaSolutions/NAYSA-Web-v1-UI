@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBuilding,
+  faGrip,
+  faList,
+  faTable,
   faCarSide,
   faMagnifyingGlass,
   faPalette,
@@ -15,11 +18,49 @@ import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import { formatNumber, useSwalErrorAlert } from "@/NAYSA Cloud/Global/behavior.jsx";
 import ItemMastLookupModal from "@/NAYSA Cloud/Lookup/SearchItemMast.jsx";
+import SearchGlobalReportTable from "@/NAYSA Cloud/Lookup/SearchGlobalReportTable.jsx";
 import genericVehicleImage from "@/NAYSA Cloud/Master Data/VEMasterData/naysa-generic-vehicle.png";
 
 const vehicleImage = (row) => row?.vehicleImageBase64
   ? `data:image/jpeg;base64,${row.vehicleImageBase64}`
   : genericVehicleImage;
+
+const availabilityEndpoint = "/ve/inventory/stock-card/availability";
+const viewModes = [
+  { id: "table", label: "Table", icon: faTable },
+  { id: "card", label: "Card", icon: faGrip },
+  { id: "compact", label: "Compact", icon: faList },
+];
+
+const tableColumns = [
+  { key: "itemCode", label: "Item Code" },
+  { key: "itemName", label: "Vehicle Name" },
+  { key: "make", label: "Make" },
+  { key: "model", label: "Model" },
+  { key: "modelYear", label: "Model Year" },
+  { key: "color", label: "Color" },
+  { key: "csNo", label: "CS No." },
+  { key: "serialNo", label: "Serial No." },
+  { key: "engineNo", label: "Engine No." },
+  { key: "rrDate", label: "RR Date", renderType: "date" },
+  { key: "branchName", label: "Branch" },
+  { key: "whouseName", label: "Warehouse" },
+  { key: "sellingPrice", label: "Selling Price", renderType: "currency" },
+  { key: "availabilityStatus", label: "Status" },
+];
+
+const tableTotalExemptions = ["sellingprice"];
+const isAvailable = (row) => String(row.availabilityStatus || "").toUpperCase() === "AVAILABLE";
+const formatRRDate = (value) => {
+  const date = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+  return date ? `${date[2]}/${date[3]}/${date[1]}` : value || "—";
+};
+
+const AvailabilityBadge = ({ row }) => (
+  <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${isAvailable(row) ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+    {row.availabilityStatus || "—"}
+  </span>
+);
 
 const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
   const standalone = typeof isOpen === "undefined";
@@ -27,6 +68,9 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
   const [itemCode, setItemCode] = useState("");
   const [itemName, setItemName] = useState("");
   const [model, setModel] = useState("");
+  const [make, setMake] = useState("");
+  const [makes, setMakes] = useState([]);
+  const [view, setView] = useState("card");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -34,7 +78,7 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
   const [showItemLookup, setShowItemLookup] = useState(false);
 
   const loadAvailability = useCallback(async () => {
-    if (!itemCode) {
+    if (!itemCode && !make) {
       setRows([]);
       setHasSearched(false);
       setShowItemLookup(true);
@@ -44,8 +88,8 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
     setLoading(true);
     setHasSearched(true);
     try {
-      const response = await apiClient.get("/ve/inventory/stock-card/availability", {
-        params: { itemCode, model: model.trim() },
+      const response = await apiClient.get(availabilityEndpoint, {
+        params: { itemCode, make, model: model.trim() },
       });
       const result = response?.data?.data || {};
       setRows(Array.isArray(result?.rows) ? result.rows : []);
@@ -58,13 +102,14 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
     } finally {
       setLoading(false);
     }
-  }, [itemCode, model]);
+  }, [itemCode, make, model]);
 
   useEffect(() => {
     if (!visible) return;
     setItemCode("");
     setItemName("");
     setModel("");
+    setMake("");
     setRows([]);
     setSelectedIndex(0);
     setHasSearched(false);
@@ -77,11 +122,36 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose, standalone, visible]);
 
+  useEffect(() => {
+    if (!visible) return undefined;
+
+    const controller = new AbortController();
+    setMakes([]);
+    apiClient.get(availabilityEndpoint, {
+      params: { makesOnly: 1 },
+      signal: controller.signal,
+    }).then((response) => {
+      const options = response?.data?.data?.makes;
+      if (!controller.signal.aborted && Array.isArray(options)) setMakes(options);
+    }).catch((error) => {
+      if (!controller.signal.aborted) {
+        useSwalErrorAlert("Vehicle Availability Inquiry", error?.response?.data?.message || "Unable to load vehicle makes.");
+      }
+    });
+    return () => controller.abort();
+  }, [visible]);
+
+  const tableRows = useMemo(() => rows.map((row) => ({
+    ...row,
+    branchName: row.branchName || row.branchCode,
+    whouseName: row.whouseName || row.whouseCode,
+  })), [rows]);
+
   const selected = rows[selectedIndex] || rows[0];
   const counts = useMemo(() => ({
     units: rows.length,
-    available: rows.filter((row) => String(row.availabilityStatus || "").toUpperCase() === "AVAILABLE").length,
-    reserved: rows.filter((row) => String(row.availabilityStatus || "").toUpperCase() !== "AVAILABLE").length,
+    available: rows.filter(isAvailable).length,
+    reserved: rows.filter((row) => !isAvailable(row)).length,
     variants: new Set(rows.map((row) => row.itemCode).filter(Boolean)).size,
   }), [rows]);
 
@@ -100,7 +170,7 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
             <FontAwesomeIcon icon={faMagnifyingGlass} />
             <span className="ml-2">Find</span>
           </button>
-          <button type="button" onClick={() => { setItemCode(""); setItemName(""); setModel(""); setRows([]); setSelectedIndex(0); setHasSearched(false); }} className="shrink-0 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:opacity-90">
+          <button type="button" onClick={() => { setItemCode(""); setItemName(""); setModel(""); setMake(""); setRows([]); setSelectedIndex(0); setHasSearched(false); }} className="shrink-0 rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:opacity-90">
             <FontAwesomeIcon icon={faUndo} />
             <span className="ml-2">Reset</span>
           </button>
@@ -112,7 +182,7 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
         </div>
       </div>
 
-      <div className={`grid gap-3 border border-slate-200 bg-white p-4 md:grid-cols-3 dark:border-slate-700 dark:bg-slate-800 ${standalone ? "mt-24 rounded-xl shadow-sm" : "border-x-0"}`}>
+      <div className={`grid gap-3 border border-slate-200 bg-white p-4 sm:grid-cols-2 xl:grid-cols-4 dark:border-slate-700 dark:bg-slate-800 ${standalone ? "mt-24 rounded-xl shadow-sm" : "border-x-0"}`}>
         <FieldRenderer
           type="lookup"
           label="Item Code"
@@ -131,10 +201,37 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
           onChange={setModel}
           onKeyDown={(event) => event.key === "Enter" && loadAvailability()}
         />
+        <label className="relative block min-w-0">
+          <span className="absolute -top-2 left-2 bg-white px-1 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">Make</span>
+          <select
+            value={make}
+            onChange={(event) => setMake(event.target.value)}
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          >
+            <option value="">All Makes</option>
+            {makes.map(({ make: name }) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
       </div>
 
-      <div className={`grid min-h-0 flex-1 gap-4 overflow-hidden ${standalone ? "py-4" : "p-4"} ${rows.length ? "lg:grid-cols-[330px_1fr]" : "grid-cols-1"}`}>
-        <aside className={`${rows.length ? "block" : "hidden"} overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800`}>
+      <div className="mt-3 flex justify-end px-1">
+        <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800" role="group" aria-label="Results view">
+          {viewModes.map(({ id, label, icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={view === id}
+              onClick={() => setView(id)}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${view === id ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700"}`}
+            >
+              <FontAwesomeIcon icon={icon} className="mr-1.5" />{label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={`grid min-h-0 flex-1 gap-4 overflow-auto lg:overflow-hidden ${standalone ? "py-4" : "p-4"} ${rows.length && view === "card" ? "lg:grid-cols-[330px_minmax(0,1fr)]" : "grid-cols-1"}`}>
+        <aside className={`${rows.length && view === "card" ? "block" : "hidden"} overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800`}>
           <div className="aspect-[16/10] overflow-hidden bg-gradient-to-br from-blue-50 to-slate-100 p-3 dark:from-slate-700 dark:to-slate-800">
             <img src={vehicleImage(selected)} onError={(event) => { event.currentTarget.src = genericVehicleImage; }} alt={selected?.itemName || "Vehicle"} className="h-full w-full object-contain" />
           </div>
@@ -158,8 +255,28 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
             <div className="flex h-full min-h-72 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-slate-400 dark:border-slate-700 dark:bg-slate-800">
               <FontAwesomeIcon icon={faCarSide} className="mb-3 text-5xl text-slate-300" />
               <p className="font-semibold">{hasSearched ? "No available vehicles found" : "Search for a vehicle"}</p>
-              <p className="text-sm">{hasSearched ? "Try another vehicle item or leave Model blank." : "Select a vehicle item, then click Find."}</p>
+              <p className="text-sm">{hasSearched ? "Try a different make, vehicle item, or model." : "Select a vehicle item or make, then click Find."}</p>
             </div>
+          ) : view === "table" ? (
+            <SearchGlobalReportTable
+              columns={tableColumns}
+              data={tableRows}
+              docType="Vehicle Availability"
+              totalExemptions={tableTotalExemptions}
+            />
+          ) : view === "compact" ? (
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800">
+              {rows.map((row, index) => (
+                <li key={`${row.veId}-${index}`} className="grid items-center gap-2 px-3 py-2 text-xs text-slate-600 sm:grid-cols-[minmax(0,1fr)_auto_auto] dark:text-slate-200">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 dark:text-white">{row.itemName || row.itemCode}</p>
+                    <p>{[row.itemCode, row.make, row.model, row.color, row.csNo, row.branchName || row.branchCode].filter(Boolean).join(" · ")}</p>
+                  </div>
+                  <span className="whitespace-nowrap tabular-nums">RR Date {formatRRDate(row.rrDate)}</span>
+                  <div><AvailabilityBadge row={row} /></div>
+                </li>
+              ))}
+            </ul>
           ) : (
             <div className="grid gap-3 xl:grid-cols-2">
               {rows.map((row, index) => (
@@ -170,9 +287,7 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
                       <p className="text-xs font-semibold text-blue-600">{row.itemCode}</p>
                     </div>
                     <div className="whitespace-nowrap text-right">
-                      <span className={`mb-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${String(row.availabilityStatus || "").toUpperCase() === "AVAILABLE" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                        {row.availabilityStatus || "Available"}
-                      </span>
+                      <div className="mb-1"><AvailabilityBadge row={row} /></div>
                       <p className="text-xs text-slate-400">Selling Price</p>
                       <p className="font-bold text-emerald-600">{formatNumber(row.sellingPrice || 0)}</p>
                     </div>
@@ -187,6 +302,7 @@ const VEAvailabilityInquiry = ({ isOpen, onClose }) => {
                     <span className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-700">CS: {row.csNo || "—"}</span>
                     <span className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-700">Engine: {row.engineNo || "—"}</span>
                     <span className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-700">Serial: {row.serialNo || "—"}</span>
+                    <span className="rounded bg-slate-100 px-2 py-1 dark:bg-slate-700">RR Date {formatRRDate(row.rrDate)}</span>
                     {row.reservedVsoNo && <span className="rounded bg-amber-100 px-2 py-1 text-amber-700">VSO: {row.reservedVsoNo}</span>}
                   </div>
                 </button>

@@ -489,6 +489,34 @@ const PO = () => {
 
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const isDirectPo = selectedPoType === "PO12";
+  const isSupplierSpecific = selectedPoType === "PO13";
+  const [supplierItemCodes, setSupplierItemCodes] = useState({});
+  const purchasingInventoryTypes = ["FG", "RM", "MS"];
+
+  const requireSupplier = () => {
+    if (!isSupplierSpecific || vendCode) return true;
+    useSwalErrorAlert("Payee Required", "Select a payee before selecting items.");
+    return false;
+  };
+
+  const loadSupplierItems = async (types) => {
+    const entries = await Promise.all(types.map(async (invType) => {
+      const response = await postRequest("po/last-purchase-price", {
+        branchCode,
+        invType,
+        supplierCode: vendCode,
+      });
+      if (!Array.isArray(response?.data)) throw new Error("Supplier item lookup failed.");
+      return [invType, new Set(response.data.map((row) => String(row.itemCode).trim().toUpperCase()))];
+    }));
+    return Object.fromEntries(entries);
+  };
+
+  const matchesSupplier = (row, items) => {
+    const invType = String(row.invType || row.inv_type || "").trim().toUpperCase();
+    const itemCode = String(row.itemCode || row.item_code || "").trim().toUpperCase();
+    return items[invType]?.has(itemCode) ?? false;
+  };
 
   useEffect(() => {
     if (!showTypeDropdown) return;
@@ -511,7 +539,7 @@ const PO = () => {
   });
 
   const DEC_QTY = 2;
-  const DEC_PRICE = 2;
+  const DEC_PRICE = decUPrice;
   const DEC_AMT = 2;
 
   const getOpenPRDisplayColumns = (columns = []) =>
@@ -1800,6 +1828,7 @@ const PO = () => {
         currRate: formatNumber(data.currRate || 1, 6),
         sourcePrNo: firstPrNo,
       });
+      return data;
     } catch (error) {
       console.error("Error fetching transaction data:", error);
       Swal.fire({
@@ -2003,9 +2032,9 @@ const PO = () => {
   };
 
   const handleAddRowClick = async () => {
-    if (isFormDisabled) return;
+    if (isFormDisabled || !requireSupplier()) return;
 
-    if (!isDirectPo) {
+    if (!isDirectPo && !isSupplierSpecific) {
       setShowTypeDropdown(false);
       await handleOpenPRLookup();
       return;
@@ -2057,6 +2086,7 @@ const PO = () => {
   };
 
   const handleOpenPRLookup = async () => {
+    if (!requireSupplier()) return;
     const lookupBranchCode = String(branchCode || "").trim();
     const lookupDepartmentCode = String(rcCode || "")
       .trim()
@@ -2074,6 +2104,7 @@ const PO = () => {
 
     try {
       const endpoint = "getPRPO_OpenSummary";
+      const supplierItems = isSupplierSpecific ? await loadSupplierItems(purchasingInventoryTypes) : {};
 
       const response = await fetchDataJson(endpoint, {
         branchCode: lookupBranchCode,
@@ -2178,7 +2209,8 @@ const PO = () => {
         );
 
         const remainingOpenDetailRows = allOpenDetailRows.filter(
-          (row) => !selectedPRItemKeys.has(getOpenPRItemSelectionKey(row)),
+          (row) => !selectedPRItemKeys.has(getOpenPRItemSelectionKey(row))
+            && (!isSupplierSpecific || matchesSupplier(row, supplierItems)),
         );
 
         const availablePRIdentityValues = new Set(
@@ -2209,6 +2241,7 @@ const PO = () => {
         userCode,
       );
 
+      setSupplierItemCodes(supplierItems);
       updateState({
         openPR_Data_Summary: availableSummaryRows,
         openPR_Col_Summary: getOpenPRDisplayColumns(colConfig),
@@ -2334,6 +2367,10 @@ const PO = () => {
       updateState({ showOpenPRModal: false });
       return;
     }
+    if (isSupplierSpecific && selectedDetails.some((row) => !matchesSupplier(row, supplierItemCodes))) {
+      useSwalErrorAlert("Supplier Items", "Select PR items assigned to the selected payee.");
+      return;
+    }
 
     updateState({ isLoading: true, showSpinner: true, showOpenPRModal: false });
 
@@ -2393,6 +2430,8 @@ const PO = () => {
       const pricedSelectedDetails = await applyLastPurchasePrices(
         selectedDetails,
         branchCode,
+        "",
+        { usePurchasingStandard: true },
       );
 
       const newDetailRows = await Promise.all(pricedSelectedDetails.map(async (d, i) => {
@@ -2558,8 +2597,10 @@ const PO = () => {
   };
 
   const handleOpenMSLookup = async (itemSingleSelectParam, docTypeParam) => {
+    if (!requireSupplier()) return;
     try {
       const invType = getInvTypeFromDocType(docTypeParam);
+      if (isSupplierSpecific && !purchasingInventoryTypes.includes(invType)) return;
       setShowTypeDropdown(false);
       updateState({
         isLoading: true,
@@ -2567,9 +2608,11 @@ const PO = () => {
         itemLookupEndPoint: invType === "FA" ? "getInvLookupMS" : `getInvLookup${invType}`,
         selectedDocType: docTypeParam,
       });
+      if (isSupplierSpecific) setSupplierItemCodes(await loadSupplierItems([invType]));
       updateState({ msLookupModalOpen: true, isLoading: false });
     } catch (error) {
       updateState({ isLoading: false });
+      useSwalErrorAlert("Item Lookup", error?.response?.data?.message || error.message);
     }
   };
 
@@ -2596,11 +2639,19 @@ const PO = () => {
     }
 
     const selectedLookupInvType = getInvTypeFromDocType(state.selectedDocType);
+    if (isSupplierSpecific && itemsArray.some((item) =>
+      !matchesSupplier({ ...item, invType: selectedLookupInvType }, supplierItemCodes))) {
+      updateState({ msLookupModalOpen: false });
+      useSwalErrorAlert("Supplier Items", "Select items assigned to the selected payee.");
+      return;
+    }
     const pricedItems = selectedLookupInvType === "FA"
       ? itemsArray.map((item) => ({ ...item, invType: "FA", lastPurchasePrice: 0 }))
       : await applyLastPurchasePrices(
           itemsArray.map((item) => ({ ...item, invType: selectedLookupInvType })),
           branchCode,
+          "",
+          { usePurchasingStandard: true },
         );
     pricedItems.forEach((item, index) => {
       itemsArray[index] = item;
@@ -2875,22 +2926,29 @@ const PO = () => {
     });
   };
 
-  const handleNotify = async () => {
-    if (!documentID) return;
+  const handleNotify = async ({
+    savedId = documentID,
+    savedNo = documentNo,
+    savedBranch = branchCode,
+    savedAppLevel = appLevel,
+    alreadyConfirmed = false,
+  } = {}) => {
+    if (!savedId) return;
 
-    const confirm = await useSwalProceedConfirm(
-      "Notify Approver?",
-      `Do you want to notify the 1st Level Approver for PO ${documentNo || documentID}?`,
-      "Yes, notify",
-    );
-
-    if (!confirm?.isConfirmed) return;
+    if (!alreadyConfirmed) {
+      const confirm = await useSwalProceedConfirm(
+        "Notify Approver?",
+        `Do you want to notify the 1st Level Approver for PO ${savedNo || savedId}?`,
+        "Yes, notify",
+      );
+      if (!confirm?.isConfirmed) return;
+    }
     updateState({ showSpinner: true });
 
     try {
       const payload = {
         json_data: {
-          tranIds: String(documentID),
+          tranIds: String(savedId),
           userCode: userCode || currentUserRow?.userCode,
           userName: currentUserRow?.userName || "",
           appLevel: currentUserRow?.poAppLevel || "",
@@ -2903,11 +2961,11 @@ const PO = () => {
       await postRequest("approvePO", payload);
       await useSwalSuccessAlert(
         "PO Notified",
-        `PO ${documentNo || documentID} has been notified.`,
+        `PO ${savedNo || savedId} has been notified.`,
       );
 
-      if (Number(appLevel) === -1 && documentNo && branchCode) {
-        await fetchTranData(documentNo, branchCode);
+      if (Number(savedAppLevel) === -1 && savedNo && savedBranch) {
+        await fetchTranData(savedNo, savedBranch);
       }
     } catch (error) {
       useSwalErrorAlert("Notify Error", error?.message || "Unable to notify.");
@@ -3516,13 +3574,27 @@ const PO = () => {
         const responseDocNo = response.data[0]?.poNo;
         const responseDocId = response.data[0]?.poId;
 
-        await fetchTranData(responseDocNo, branchCode);
+        const savedDocument = await fetchTranData(responseDocNo, branchCode);
         const isZero = Number(noReprints) === 0;
         const onSaveAndPrint = isZero
           ? () => updateState({ showSignatoryModal: true })
           : () => handleSaveAndPrint(responseDocId);
 
-        useSwalshowSaveSuccessDialog(handleReset, onSaveAndPrint);
+        const canNotifySavedDocument =
+          Boolean(savedDocument?.poId)
+          && (hsDoc?.docApp === "Y" || maxApprovalLevel > 0)
+          && !["A", "NA"].includes(String(savedDocument?.appStat || "NA").trim().toUpperCase())
+          && getFullStatus(getStatusCode(savedDocument?.status)) !== "CANCELLED";
+
+        useSwalshowSaveSuccessDialog(handleReset, onSaveAndPrint, undefined, {
+          onNotify: canNotifySavedDocument ? () => handleNotify({
+            savedId: savedDocument.poId,
+            savedNo: savedDocument.poNo || responseDocNo,
+            savedBranch: savedDocument.branchCode || branchCode,
+            savedAppLevel: savedDocument.appLevel,
+            alreadyConfirmed: true,
+          }) : undefined,
+        });
       }
 
       updateState({
@@ -5117,8 +5189,8 @@ const PO = () => {
                   type="lookup"
                   value={vendCode || ""}
                   readOnly
-                  disabled={isFormDisabled}
-                  lookupDisabled={isFormDisabled}
+                  disabled={isFormDisabled || (isSupplierSpecific && detailRows.length > 0)}
+                  lookupDisabled={isFormDisabled || (isSupplierSpecific && detailRows.length > 0)}
                   onLookup={() =>
                     !isFormDisabled && updateState({ payeeModalOpen: true })
                   }
@@ -5629,7 +5701,7 @@ const PO = () => {
                             </span>
                           </button>}
 
-                          {canAddFAItem && <button
+                          {!isSupplierSpecific && canAddFAItem && <button
                             type="button"
                             className="mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-100 dark:hover:bg-slate-700"
                             onClick={() => {
@@ -5649,7 +5721,7 @@ const PO = () => {
                             <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-700 dark:text-slate-300">FA</span>
                           </button>}
 
-                          {canAddVEItem && <button
+                          {!isSupplierSpecific && canAddVEItem && <button
                             type="button"
                             className="mt-1 flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-100 dark:hover:bg-slate-700"
                             onClick={() => {
@@ -5833,7 +5905,7 @@ const PO = () => {
                       row.branchName || branchName || row.branchCode || "",
                     prNo: row.prNo || row.pr_no || "",
                     ln: row.ln || "",
-                    invType: row.invType || "",
+                    invType: row.invType || row.inv_type || "",
                     item_code: row.item_code || "",
                     item_name: row.item_name || "",
                     item_specs: row.item_specs || "",
@@ -5857,7 +5929,8 @@ const PO = () => {
 
               const availableDetailData = detailData.filter(
                 (row) =>
-                  !selectedPRItemKeys.has(getOpenPRItemSelectionKey(row)),
+                  !selectedPRItemKeys.has(getOpenPRItemSelectionKey(row))
+                  && (!isSupplierSpecific || matchesSupplier(row, supplierItemCodes)),
               );
 
               return { success: true, data: availableDetailData };
@@ -5978,6 +6051,7 @@ const PO = () => {
           onCancel={() => updateState({ msLookupModalOpen: false })}
           enableMultiSelect={!itemSingleSelect}
           docType={selectedDocType}
+          allowedItemCodes={isSupplierSpecific ? supplierItemCodes[getInvTypeFromDocType(selectedDocType)] : undefined}
         />
       )}
 

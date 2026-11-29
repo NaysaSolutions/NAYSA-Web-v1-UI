@@ -61,6 +61,7 @@ const GlobalLookupModalv1 = ({
   overlayZIndexClass = "z-50",
   exportFileName = "Lookup",
   preferenceKey = "",
+  stockLayers = false,
 }) => {
   const [records, setRecords] = useState([]);
   const [filtered, setFiltered] = useState([]);
@@ -75,6 +76,12 @@ const GlobalLookupModalv1 = ({
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 50;
   const { companyInfo, currentUserRow } = useAuth();
+  const selectionKey = (row) => stockLayers ? row.stockLookupRowIndex : row.groupId;
+  const inventoryType = stockLayers || "";
+  const stockCosting = companyInfo?.[`${inventoryType.toLowerCase()}invCosting`]
+    ?? companyInfo?.[`${inventoryType.toLowerCase()}InvCosting`]
+    ?? companyInfo?.[`${inventoryType}INV_COSTING`]
+    ?? companyInfo?.[`${inventoryType.toLowerCase()}inventorySetup`];
 
   // Column order + widths
   const [columnOrder, setColumnOrder] = useState([]);
@@ -256,13 +263,13 @@ const GlobalLookupModalv1 = ({
   const handleEditableCellChange = (row, key, value) => {
     setRecords((prev) =>
       prev.map((record) =>
-        record.groupId === row.groupId ? { ...record, [key]: value } : record
+        selectionKey(record) === selectionKey(row) ? { ...record, [key]: value } : record
       )
     );
 
     setSelected((prev) =>
       prev.map((record) =>
-        record.groupId === row.groupId ? { ...record, [key]: value } : record
+        selectionKey(record) === selectionKey(row) ? { ...record, [key]: value } : record
       )
     );
   };
@@ -312,11 +319,12 @@ const GlobalLookupModalv1 = ({
   const toggleSelect = (row) => {
     if (viewOnly) return;
     const current = selectedRef.current;
-    const exists = current.some((s) => s.groupId === row.groupId);
+    const key = selectionKey(row);
+    const exists = current.some((s) => selectionKey(s) === key);
     const nextSelected = singleSelect
       ? exists ? [] : [row]
       : exists
-        ? current.filter((s) => s.groupId !== row.groupId)
+        ? current.filter((s) => selectionKey(s) !== key)
         : [...current, row];
     if (selectionValidator && !selectionValidator(nextSelected)) return;
     selectedRef.current = nextSelected;
@@ -543,8 +551,27 @@ const baseVisibleCols = useMemo(() => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        if (endpoint) setColumnConfig(endpoint);
-        if (data) setRecords(data);
+        if (stockLayers && Array.isArray(data)) {
+          const rows = data.map((row, index) => ({
+            ...row,
+            stockLookupRowIndex: index,
+            fifoDocNo: row.fifoDocNo ?? row.fifoDocno ?? row.fifo_docno ?? "",
+          }));
+          const method = String(stockCosting ?? "").trim().toUpperCase();
+          const showFifoDoc = ["FIFO", "FEFO", "SPID"].includes(method)
+            || (!method && rows.some((row) => row.fifoDocNo));
+          const columns = (Array.isArray(endpoint) ? endpoint : []).filter(
+            (column) => !/^(group_?id|fifo_?docno)$/i.test(column.key)
+          );
+          setColumnConfig(showFifoDoc ? [
+            ...columns,
+            { key: "fifoDocNo", label: "FIFO Doc No.", renderType: "text", width: 140 },
+          ] : columns);
+          setRecords(rows);
+        } else {
+          if (endpoint) setColumnConfig(endpoint);
+          if (data) setRecords(data);
+        }
       } catch (error) {
         console.error("Failed to fetch record:", error);
         setRecords([]);
@@ -555,7 +582,7 @@ const baseVisibleCols = useMemo(() => {
     };
 
     fetchData();
-  }, [data, endpoint, isOpen]);
+  }, [data, endpoint, isOpen, stockLayers, stockCosting]);
 
   useEffect(() => {
     if (!isOpen || viewOnly || !autoSelectAll || records.length === 0) return;
@@ -1589,7 +1616,7 @@ const handleExportExcelClick = async (customFileName) => {
                             // normal row
                             const dataRows = paginatedData.filter((r) => !r?.isGroup);
                             const dataIndex = dataRows.indexOf(row);
-                            const isChecked = selected.some((s) => s.groupId === row.groupId);
+                            const isChecked = selected.some((s) => selectionKey(s) === selectionKey(row));
 
                             return (
                               <tr
