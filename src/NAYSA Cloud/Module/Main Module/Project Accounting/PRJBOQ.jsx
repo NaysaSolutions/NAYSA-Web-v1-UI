@@ -917,7 +917,9 @@ const PRJBOQ = () => {
       <input
         data-boq-row={index}
         data-boq-field={field}
-        value={row[field] ?? ""}
+        value={options.numeric && options.readOnly
+          ? formatNumber(row[field] ?? 0, options.decimals ?? 2)
+          : row[field] ?? ""}
         disabled={isFormDisabled || options.readOnly}
         className={`${common} ${options.numeric ? "text-right" : ""}`}
         onChange={(event) => {
@@ -939,7 +941,7 @@ const PRJBOQ = () => {
             updateDetail(
               index,
               field,
-              formatNumber(row[field] || 0, options.decimals || 2)
+              formatNumber(row[field] || 0, options.decimals ?? 2)
             );
           }
         }}
@@ -947,7 +949,7 @@ const PRJBOQ = () => {
           if (event.key !== "Enter" || isFormDisabled || options.readOnly) return;
           event.preventDefault();
           if (options.numeric) {
-            updateDetail(index, field, formatNumber(event.currentTarget.value || 0, options.decimals || 2));
+            updateDetail(index, field, formatNumber(event.currentTarget.value || 0, options.decimals ?? 2));
           }
           focusNextDetailRow(index, field);
         }}

@@ -5,6 +5,9 @@ import {
   faMagnifyingGlass,
   faPenToSquare,
   faPlus,
+  faChevronDown,
+  faDownload,
+  faFileArrowUp,
   faRotateLeft,
   faSave,
   faTrashAlt,
@@ -13,6 +16,7 @@ import {
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import { apiClient } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
 import ButtonBar from "@/NAYSA Cloud/Global/ButtonBar";
+import ProductionTemplateUpload, { downloadProductionTemplate } from "../ProductionTemplateUpload.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer";
 import RegistrationInfo from "@/NAYSA Cloud/Global/RegistrationInfo.jsx";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
@@ -31,6 +35,27 @@ import {
 import SearchGlobalReferenceTable from "@/NAYSA Cloud/Lookup/SearchGlobalReferenceTable";
 import BOMReferenceLookupModal from "@/NAYSA Cloud/Lookup/SearchBOMRef.jsx";
 import SearchBOMProcessRef from "@/NAYSA Cloud/Lookup/SearchBOMProcessRef.jsx";
+
+const processUploadSheets = [
+  {
+    name: "BOM Process", key: "routings", maxRows: 5000, optional: true,
+    columns: [
+      { label: "BOM Code", key: "bomCode" },
+      { label: "Process Effectivity Date", key: "dateText" },
+      { label: "Remarks", key: "remarks" },
+      { label: "Process Code", key: "processCode" },
+      { label: "Cycle Time", key: "cycleText" },
+    ],
+  },
+  {
+    name: "Process Reference", key: "processReferences", maxRows: 1000, optional: true,
+    columns: [
+      { label: "Process Code", key: "processCode" },
+      { label: "Process Name", key: "processName" },
+      { label: "Active", key: "active" },
+    ],
+  },
+];
 
 const initialForm = {
   processCode: "",
@@ -97,6 +122,9 @@ const formatQuantity = (value) =>
   });
 
 const ProdBOMProcess = () => {
+  const [isDownloadingProcess, setIsDownloadingProcess] = useState(false);
+  const [showProcessUpload, setShowProcessUpload] = useState(false);
+  const addMenuRef = useRef(null);
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const formTopRef = useRef(null);
@@ -954,7 +982,59 @@ const ProdBOMProcess = () => {
     { key: "summary", label: "BOM Process Summary" },
   ];
 
+  const downloadExistingProcesses = async () => {
+    setIsDownloadingProcess(true);
+    try {
+      const [records, references] = await Promise.all([
+        apiClient.get("/prodBOMProcess/loadBOMProcess").then(parseResult),
+        apiClient.get("/prodBOMProcess/load").then(parseResult),
+      ]);
+      if (!records.length && !references.length) {
+        useSwalErrorAlert("Download Existing", "There are no saved BOM Processes or Process References to download.");
+        return;
+      }
+
+      const routings = [];
+      for (let index = 0; index < records.length; index += 4) {
+        const details = await Promise.all(records.slice(index, index + 4).map(async (row) => {
+          const response = await apiClient.post("/prodBOMProcess/getBOMProcess", {
+            json_data: { bomProcessId: row.bomProcessId, bomId: row.bomId },
+          });
+          const record = parseResult(response)[0];
+          if (!record) throw new Error("Could not load routing details for " + row.bomCode + ".");
+          return record;
+        }));
+
+        for (const record of details) {
+          const lines = Array.isArray(record.dt1) ? record.dt1 : record.dt1 ? JSON.parse(record.dt1) : [];
+          const header = {
+            bomCode: record.bomCode,
+            dateText: String(record.processEffectivityDate || "").slice(0, 10),
+            remarks: record.remarks,
+          };
+          if (!lines.length) routings.push(header);
+          for (const line of lines) {
+            routings.push({ ...header, processCode: line.processCode, cycleText: line.cycleTime });
+          }
+        }
+      }
+
+      await downloadProductionTemplate(
+        "BOM_Process_Existing.xlsx",
+        processUploadSheets.map((sheet) => ({
+          ...sheet,
+          data: sheet.key === "routings" ? routings : references,
+        })),
+      );
+    } catch (error) {
+      useSwalErrorAlert("Download Existing", error?.response?.data?.message || error.message || "Unable to download BOM Processes.");
+    } finally {
+      setIsDownloadingProcess(false);
+    }
+  };
+
   const isBusy =
+    isDownloadingProcess ||
     isListLoading ||
     isSummaryLoading ||
     isChecking ||
@@ -964,6 +1044,28 @@ const ProdBOMProcess = () => {
 
   return (
     <div className="global-ref-main-div-ui">
+      {showProcessUpload && (
+        <ProductionTemplateUpload
+          title="Upload BOM Process"
+          instructions="Enter one process per routing row. Repeat the BOM Code, effectivity date, and remarks for the same routing. Use YYYY-MM-DD for dates. Use the Process Reference sheet to add or update codes, or leave it blank to use existing active codes."
+          sheets={processUploadSheets}
+          submit={async (uploadOperation, json_data) => {
+            const response = await apiClient.post("/prodBOMProcess/upsertBOMProcess", { uploadOperation, json_data });
+            return response.data;
+          }}
+          summary={({ routingCount, lineCount, referenceCount }) =>
+            routingCount + " routing(s), " + lineCount + " process line(s), and " + referenceCount + " reference(s) ready to upload."}
+          onClose={() => setShowProcessUpload(false)}
+          onImported={async () => {
+            setShowProcessUpload(false);
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["prodBOMProcessList"] }),
+              queryClient.invalidateQueries({ queryKey: ["prodBOMProcessSummary"] }),
+            ]);
+            useSwalSuccessAlert("Upload BOM Process", "BOM Process workbook saved.");
+          }}
+        />
+      )}
       {isBusy && <LoadingSpinner />}
 
       <div className="global-ref-header-ui">
@@ -996,6 +1098,37 @@ const ProdBOMProcess = () => {
           </div>
 
           <div className="mt-2 flex min-h-8 w-full justify-center xl:mt-0 xl:w-auto xl:justify-self-end">
+            {activeTab === "process" && (
+              <details ref={addMenuRef} className="relative mr-1" onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }}>
+                <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs text-white hover:bg-blue-700">
+                  <FontAwesomeIcon icon={faPlus} /> Add <FontAwesomeIcon icon={faChevronDown} className="text-[9px]" />
+                </summary>
+                <div className="absolute right-0 top-full z-[60] mt-1 w-48 rounded-md border border-blue-100 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                  {[
+                    ["New BOM Process", faPlus, () => {
+                      resetBOMProcess();
+                      setIsBOMProcessEditing(true);
+                    }],
+                    ["Download Template", faDownload, async () => {
+                      try {
+                        await downloadProductionTemplate("BOM_Process_Upload_Template.xlsx", processUploadSheets);
+                      } catch {
+                        useSwalErrorAlert("Download Template", "Unable to generate the BOM Process template.");
+                      }
+                    }],
+                    ["Download Existing", faDownload, downloadExistingProcesses],
+                    ["Upload BOM Process", faFileArrowUp, () => setShowProcessUpload(true)],
+                  ].map(([label, icon, action]) => (
+                    <button key={label} type="button" disabled={isBusy} className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs hover:bg-blue-50 disabled:opacity-50 dark:text-white dark:hover:bg-slate-700" onClick={() => {
+                      addMenuRef.current.open = false;
+                      action();
+                    }}><FontAwesomeIcon icon={icon} fixedWidth className="text-blue-600 dark:text-blue-300" />{label}</button>
+                  ))}
+                </div>
+              </details>
+            )}
             {activeTab === "list" && (
               <div>
                 <ButtonBar
@@ -1004,6 +1137,7 @@ const ProdBOMProcess = () => {
                       key: "add",
                       label: "Add",
                       icon: faPlus,
+                      disabled: isBusy,
                       onClick: () => {
                         resetForm();
                         setIsEditing(true);
@@ -1037,15 +1171,6 @@ const ProdBOMProcess = () => {
               <div>
                 <ButtonBar
                   buttons={[
-                    {
-                      key: "add-process-routing",
-                      label: "Add",
-                      icon: faPlus,
-                      onClick: () => {
-                        resetBOMProcess();
-                        setIsBOMProcessEditing(true);
-                      },
-                    },
                     {
                       key: "save-process-routing",
                       label: "Save",
@@ -1098,7 +1223,7 @@ const ProdBOMProcess = () => {
         {activeTab === "list" ? (
         <div
           ref={formTopRef}
-          className="flex h-auto w-full flex-col gap-4 pb-4 pt-4 xl:h-[calc(100vh-205px)] xl:flex-row"
+          className="flex w-full flex-col gap-4 pb-4 pt-4 xl:flex-row"
         >
           <div className="flex h-fit w-full shrink-0 flex-col gap-4 xl:w-[400px]">
             <div className="rounded-xl border border-gray-100 bg-white p-6 shadow-lg dark:border-gray-700 dark:bg-gray-800">
@@ -1149,7 +1274,7 @@ const ProdBOMProcess = () => {
           <div className="global-tran-table-main-div-ui mt-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-100 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800 xl:self-start">
             <SearchGlobalReferenceTable
               docType="Bill of Materials Process"
-              className="!h-auto !min-h-0 [&_.global-tran-table-main-sub-div-ui]:!min-h-0 [&_.custom-scrollbar]:max-h-[440px]"
+              className="!h-auto !min-h-0 [&_.global-tran-table-main-sub-div-ui]:!min-h-0 [&_.global-tran-table-main-sub-div-ui]:!max-h-none [&_.global-tran-table-main-sub-div-ui]:!overflow-visible [&_.custom-scrollbar]:!max-h-[440px] xl:[&_.custom-scrollbar]:!max-h-[clamp(280px,calc(100dvh-310px),720px)]"
               columns={columns}
               data={processList}
               isLoading={isListLoading}

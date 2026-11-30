@@ -1,3 +1,5 @@
+import InventoryMasterUpload from "../InventoryMasterUpload.jsx";
+import { faFileUpload } from "@fortawesome/free-solid-svg-icons";
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -93,6 +95,8 @@ const FGMast = () => {
 
     const { user } = useAuth();
     const userCode = user?.USER_CODE || user?.userCode || user?.code || "";
+    const isMiracle = String(userCode).trim().toUpperCase() === "MIRACLE";
+    const [uploadOpen, setUploadOpen] = useState(false);
 
     const {
         pagePermission,
@@ -483,6 +487,14 @@ const FGMast = () => {
         if (activeTab === "setup") {
             const hasRecord = String(form?.itemCode || "").trim() && !form.__isNew;
             return [
+                ...(isMiracle ? [{
+                    key: "upload",
+                    label: <span className="hidden sm:inline ml-1">Upload</span>,
+                    icon: faFileUpload,
+                    onClick: () => setUploadOpen(true),
+                    disabled: isLoading,
+                    className: `${baseBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-50`,
+                }] : []),
                 { key: "add",    label: <span className="hidden sm:inline ml-1">Add</span>,    icon: faPlus,        onClick: handleAdd,        disabled: isLoading || !canAdd,                              className: `${baseBtn} ${!canAdd ? "bg-blue-400 cursor-not-allowed opacity-50" : "bg-blue-600 hover:bg-blue-700"}` },
                 { key: "save",   label: <span className="hidden sm:inline ml-1">Save</span>,   icon: faSave,        onClick: upsertItem,       disabled: isLoading || !isEditing || !canSave,                className: `${baseBtn} ${!isEditing || !canSave ? "bg-blue-400 cursor-not-allowed opacity-50" : "bg-blue-600 hover:bg-blue-700"}` },
                 { key: "reset",  label: <span className="hidden sm:inline ml-1">Reset</span>,  icon: faUndo,        onClick: handleResetSetup, disabled: false,                              className: `${baseBtn} bg-blue-600 hover:bg-blue-700` },
@@ -501,10 +513,13 @@ const FGMast = () => {
         }
 
         return [];
-    }, [activeTab, isLoading, isEditing, form, refState, canAdd, canEdit, canSave, canDelete, isFullAccess]);
+    }, [activeTab, isMiracle, isLoading, isEditing, form, refState, canAdd, canEdit, canSave, canDelete, isFullAccess]);
 
     return (
         <div className="global-ref-main-div-ui">
+            {isMiracle && uploadOpen && (
+                <InventoryMasterUpload inventoryType="FG" onClose={() => setUploadOpen(false)} onUploaded={loadMasterList} />
+            )}
             <div className="global-ref-header-ui">
                 <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-3">
                     {/* LEFT: title + tabs grouped together */}

@@ -5,6 +5,9 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
   faPlus,
+  faPrint,
+  faDownload,
+  faFileArrowUp,
   faTrashAlt,
   faInfoCircle,
   faChevronDown,
@@ -29,6 +32,8 @@ import SearchGlobalReferenceTable from "@/NAYSA Cloud/Lookup/SearchGlobalReferen
 import SearchGlobalReportTableDrilldown from "@/NAYSA Cloud/Lookup/SearchGlobalReportTableDrilldown";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import ButtonBar from "@/NAYSA Cloud/Global/ButtonBar";
+import ProductionTemplateUpload, { downloadProductionTemplate } from "../ProductionTemplateUpload.jsx";
+import ProdBOMSummaryTab from "./ProdBOMSummaryTab.jsx";
 
 import {
   useSwalErrorAlert,
@@ -51,6 +56,35 @@ import {
 /* ─────────────────────────────────────────────────────────────
    EMPTY VALUES
 ───────────────────────────────────────────────────────────────*/
+const bomUploadSheets = [{
+  name: "BOM", key: "rows", maxRows: 5000,
+  columns: [
+    { label: "BOM Code", key: "bomCode" },
+    { label: "Inventory Type", key: "invType" },
+    { label: "Item Code", key: "itemCode" },
+    { label: "Batch Quantity", key: "qtyText" },
+    { label: "BOM Date", key: "dateText" },
+    { label: "Routing Code", key: "routeCode" },
+    { label: "Work Center", key: "wcCode" },
+    { label: "Active", key: "active" },
+    { label: "Remarks", key: "remarks" },
+    { label: "Component Type", key: "componentType" },
+    { label: "Component Item Code", key: "componentCode" },
+    { label: "Quantity Needed", key: "componentQty" },
+    { label: "Scrap Rate", key: "scrapText" },
+  ],
+}, {
+  name: "Work Center", key: "workCenters", maxRows: 1000, optional: true,
+  columns: [
+    { label: "Work Center Code", key: "wcCode" },
+    { label: "Work Center Name", key: "wcName" },
+    { label: "Estimated Runtime", key: "estRuntime" },
+    { label: "Standard Direct Labor Cost", key: "stdLabor" },
+    { label: "Standard Factory Overhead Cost", key: "stdOverhead" },
+    { label: "Active", key: "active" },
+  ],
+}];
+
 const todayInput = () => {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -695,6 +729,9 @@ const ProdBOM = () => {
     lineIndex: -1,
     invType: "FG",
   });
+  const [showBOMUpload, setShowBOMUpload] = useState(false);
+  const addBOMMenu = useRef(null);
+  const summaryPrintRef = useRef(null);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
   const [wcLookupOpen, setWcLookupOpen] = useState(false);
   const itemLookupConfig = useMemo(
@@ -727,7 +764,8 @@ const ProdBOM = () => {
     hasRecord && String(form.originalActive || "Y").toUpperCase() === "N";
   const canEditForm = isFullAccess && !isLockedBOM;
 
-  const isPageBusy = isLoading || isMasterLoading || isRecordLoading;
+  const [isDownloadingBOM, setIsDownloadingBOM] = useState(false);
+  const isPageBusy = isLoading || isMasterLoading || isRecordLoading || isDownloadingBOM;
 
   // Click outside guide listener
   useEffect(() => {
@@ -845,6 +883,80 @@ const ProdBOM = () => {
       setMasterList([]);
     } finally {
       setIsMasterLoading(false);
+    }
+  };
+
+  const downloadExistingBOMs = async () => {
+    setIsDownloadingBOM(true);
+    try {
+      const response = await apiClient.get("/prodBOM");
+      const records = parseSprocJsonResult(response.data?.data);
+      if (!records.length) {
+        useSwalErrorAlert("Download Existing", "There are no saved BOMs to download.");
+        return;
+      }
+
+      const rows = [];
+      const workCenterCodes = new Set();
+      for (let index = 0; index < records.length; index += 4) {
+        const details = await Promise.all(records.slice(index, index + 4).map(async ({ bomCode }) => {
+          const result = await apiClient.post("/getProdBOM", { BOM_CODE: bomCode });
+          const record = parseSprocJsonResult(result.data?.data)[0];
+          if (!record) throw new Error("Could not load details for " + bomCode + ".");
+          return record;
+        }));
+
+        for (const record of details) {
+          const wcCode = String(record.wcCode || record.workCenter || "").trim();
+          if (wcCode) workCenterCodes.add(wcCode.toUpperCase());
+          const header = {
+            bomCode: record.bomCode,
+            invType: record.invType,
+            itemCode: record.itemCode,
+            qtyText: record.quantity,
+            dateText: String(record.bomDate || "").slice(0, 10),
+            routeCode: record.routeCode || record.routingCode,
+            wcCode,
+            active: record.active,
+            remarks: record.remarks,
+          };
+          const components = Array.isArray(record.dt1) ? record.dt1 : record.dt1 ? JSON.parse(record.dt1) : [];
+          if (!components.length) rows.push(header);
+          for (const component of components) {
+            rows.push({
+              ...header,
+              componentType: component.invType,
+              componentCode: component.itemCode,
+              componentQty: component.qtyNeeded,
+              scrapText: component.scrapRate,
+            });
+          }
+        }
+      }
+
+      let workCenters = [];
+      if (workCenterCodes.size) {
+        const result = await apiClient.get("/workCenter/load", { params: { filter: "ActiveAll" } });
+        const payload = result.data?.data ?? result.data?.result ?? result.data;
+        const records = typeof payload === "string" ? JSON.parse(payload) : parseSprocJsonResult(payload);
+        workCenters = records.map((row) => ({
+          wcCode: row.wcCode ?? row.WC_CODE ?? row.wc_code,
+          wcName: row.wcName ?? row.WC_NAME ?? row.wc_name,
+          estRuntime: row.estRuntime ?? row.EST_RUNTIME ?? row.est_runtime,
+          stdLabor: row.stdLabor ?? row.STD_LABOR ?? row.std_labor,
+          stdOverhead: row.stdOverhead ?? row.STD_OVERHEAD ?? row.std_overhead,
+          active: row.active ?? row.ACTIVE,
+        })).filter((row) => workCenterCodes.has(String(row.wcCode || "").trim().toUpperCase()));
+      }
+
+      await downloadProductionTemplate(
+        "BOM_Existing.xlsx",
+        bomUploadSheets.map((sheet) => ({ ...sheet, data: sheet.key === "rows" ? rows : workCenters })),
+      );
+    } catch (error) {
+      useSwalErrorAlert("Download Existing", error?.response?.data?.message || error.message || "Unable to download existing BOMs.");
+    } finally {
+      setIsDownloadingBOM(false);
     }
   };
 
@@ -1388,9 +1500,9 @@ const ProdBOM = () => {
       {
         key: "ln",
         label: "LN",
-        width: 44,
-        minWidth: 44,
-        maxWidth: 44,
+        width: 62,
+        minWidth: 62,
+        maxWidth: 62,
         sortable: true,
         displayValue: (row) => row.originalIndex + 1,
         render: (row) => (
@@ -1428,9 +1540,9 @@ const ProdBOM = () => {
       {
         key: "itemCode",
         label: "Item Code",
-        width: 128,
-        minWidth: 116,
-        maxWidth: 140,
+        width: 190,
+        minWidth: 175,
+        maxWidth: 225,
         sortable: true,
         displayValue: (row) => row.itemCode || "",
         render: (row) => (
@@ -1455,10 +1567,10 @@ const ProdBOM = () => {
       },
       {
         key: "itemDescription",
-        label: "Item Name",
-        width: 220,
-        minWidth: 180,
-        maxWidth: 240,
+        label: "Item Description",
+        width: 340,
+        minWidth: 310,
+        maxWidth: 420,
         sortable: true,
         displayValue: (row) => row.itemDescription || "",
         render: (row) => {
@@ -1467,7 +1579,7 @@ const ProdBOM = () => {
             1,
             val
               .split(/\r\n|\r|\n/)
-              .reduce((acc, line) => acc + Math.ceil(line.length / 36 || 1), 0),
+              .reduce((acc, line) => acc + Math.ceil(line.length / 48 || 1), 0),
           );
           return (
             <textarea
@@ -1558,10 +1670,10 @@ const ProdBOM = () => {
 
     columns.unshift({
       key: "__actions",
-      label: "Act",
-      width: 66,
-      minWidth: 66,
-      maxWidth: 66,
+      label: "Actions",
+      width: 96,
+      minWidth: 96,
+      maxWidth: 96,
       sortable: false,
       filterable: false,
       hidden: !canEditForm,
@@ -1612,14 +1724,6 @@ const ProdBOM = () => {
   const buttons = useMemo(
     () => [
       {
-        key: "add",
-        label: <span className="sm:inline ml-1">Add</span>,
-        icon: faPlus,
-        onClick: handleAdd,
-        className:
-          "flex items-center justify-center h-7 w-16 sm:w-auto sm:h-8 sm:px-4 text-[11px] font-medium rounded-md bg-blue-600 text-white hover:bg-blue-700 transition-all",
-      },
-      {
         key: "save",
         label: <span className="sm:inline ml-1">Save</span>,
         icon: faSaveIcon,
@@ -1650,22 +1754,54 @@ const ProdBOM = () => {
       isPageBusy,
       hasRecord,
       topTab,
-      handleAdd,
       upsertBOM,
       handleCopy,
       handleReset,
     ],
   );
 
+  const headerButtons = topTab === "details" ? buttons : buttons.filter(({ key }) => key === "reset");
+  if (topTab === "summary") {
+    headerButtons.push({
+      key: "print",
+      label: <span className="sm:inline ml-1">Print</span>,
+      icon: faPrint,
+      onClick: () => summaryPrintRef.current?.print(),
+      disabled: !form.bomCode || isPageBusy,
+      className: headerButtons[0].className + " disabled:cursor-not-allowed disabled:opacity-50",
+    });
+  }
+
   return (
     <div className="global-tran-main-div-ui">
+      {showBOMUpload && (
+        <ProductionTemplateUpload
+          title="Upload BOM"
+          instructions="Enter one component per row and repeat the same header values for every row with the same BOM Code. Enter dates as YYYY-MM-DD and scrap rates from 0 to 100. Leave Work Center blank to use existing codes, or fill it in to add or update work centers by code."
+          sheets={bomUploadSheets}
+          submit={async (uploadOperation, json_data) => {
+            const response = await apiClient.post("/upsertProdBOM", { uploadOperation, json_data });
+            return response.data;
+          }}
+          summary={({ bomCount, componentCount, workCenterCount }) =>
+            [bomCount + " BOM(s)", componentCount + " component(s)", workCenterCount ? workCenterCount + " work center(s)" : ""]
+              .filter(Boolean).join(", ") + " ready to upload."}
+          onClose={() => setShowBOMUpload(false)}
+          onImported={async ({ bomCount, workCenterCount }) => {
+            setShowBOMUpload(false);
+            await loadMasterList();
+            const message = bomCount + " BOM(s) uploaded.";
+            useSwalSuccessAlert("Upload BOM", workCenterCount ? message + " Work centers saved: " + workCenterCount + "." : message);
+          }}
+        />
+      )}
       {isPageBusy && <LoadingSpinner />}
 
       {/* TABBED HEADER - MATCHING WAREMAST */}
       <div className="global-ref-header-ui">
-        <div className="w-full flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="w-full flex flex-col gap-3 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-center">
           {/* Title & Status */}
-          <div className="w-full xl:w-auto flex items-center gap-4">
+          <div className="w-full min-w-0 flex items-center gap-4">
             <h1 className="global-ref-headertext-ui w-full xl:w-auto truncate text-center xl:text-left">
               Bill of Materials
             </h1>
@@ -1677,7 +1813,7 @@ const ProdBOM = () => {
           </div>
 
           {/* Navigation Tabs */}
-          <div className="w-full xl:flex-1 flex justify-center">
+          <div className="w-full min-w-0 flex justify-center">
             <div className="w-full md:w-auto">
               <div className="flex flex-nowrap overflow-x-auto no-scrollbar border-b border-blue-300 dark:border-gray-700">
                 {[
@@ -1687,10 +1823,7 @@ const ProdBOM = () => {
                 ].map((tab) => (
                   <button
                     key={tab.id}
-                    onClick={() => {
-                      setTopTab(tab.id);
-                      if (tab.id === "details") handleReset();
-                    }}
+                    onClick={() => setTopTab(tab.id)}
                     className={`shrink-0 whitespace-nowrap px-3 py-1 sm:py-2 sm:px-4 text-[10px] sm:text-[13px] font-bold transition-all border-b-2 rounded-md ${
                       topTab === tab.id
                         ? "border-blue-700 text-blue-700 bg-blue-50/50 dark:border-blue-500 dark:text-blue-400 dark:bg-blue-900/30"
@@ -1705,10 +1838,38 @@ const ProdBOM = () => {
           </div>
 
           {/* Action Buttons & Guide */}
-          <div className="w-full xl:w-auto flex xl:justify-end mt-2 xl:mt-0">
-            <div className="w-full md:w-auto flex items-center justify-center xl:justify-end gap-2 flex-wrap">
-              <div className="flex flex-wrap justify-center xl:justify-end gap-2">
-                <ButtonBar buttons={buttons} />
+          <div className="w-full min-w-0 flex xl:justify-end mt-2 xl:mt-0">
+            <div className="w-full md:w-auto flex items-center justify-center xl:justify-end gap-1.5 flex-wrap">
+              <div className="flex flex-wrap justify-center xl:justify-end gap-1.5">
+                {topTab === "details" && <details ref={addBOMMenu} className="relative" onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                }}>
+                  <summary className="flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-md bg-blue-600 px-3 text-[11px] font-medium text-white hover:bg-blue-700 sm:h-8">
+                    <FontAwesomeIcon icon={faPlus} /> Add <FontAwesomeIcon icon={faChevronDown} className="text-[9px]" />
+                  </summary>
+                  <div className="absolute right-0 top-full z-[60] mt-1 w-44 rounded-md border border-blue-100 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                    {[
+                      ["New BOM", faPlus, !canAdd || isPageBusy, handleAdd],
+                      ["Download Template", faDownload, false, async () => {
+                        try {
+                          await downloadProductionTemplate("BOM_Upload_Template.xlsx", bomUploadSheets);
+                        } catch {
+                          useSwalErrorAlert("Download Template", "Unable to generate the BOM template.");
+                        }
+                      }],
+                      ["Download Existing", faDownload, isPageBusy, downloadExistingBOMs],
+                      ["Upload BOM", faFileArrowUp, !canAdd || !canSave || isPageBusy, () => setShowBOMUpload(true)],
+                    ].map(([label, icon, disabled, action]) => (
+                      <button key={label} type="button" disabled={disabled} className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs hover:bg-blue-50 disabled:opacity-50 dark:text-white dark:hover:bg-slate-700" onClick={() => {
+                        addBOMMenu.current.open = false;
+                        action();
+                      }}><FontAwesomeIcon icon={icon} fixedWidth className="text-blue-600 dark:text-blue-300" />{label}</button>
+                    ))}
+                  </div>
+                </details>}
+                <div className="[&>div]:gap-1.5">
+                  <ButtonBar buttons={headerButtons} />
+                </div>
               </div>
 
               <div ref={guideRef} className="relative">
@@ -2121,260 +2282,14 @@ const ProdBOM = () => {
 
         {/* --- START OF NEW BOM SUMMARY & PRINT TAB --- */}
         <div className={topTab === "summary" ? "" : "hidden"}>
-          {/* Top Control Bar for Summary Tab */}
-          <div className="m-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-800 p-4 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <span className="text-sm font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                Find BOM:
-              </span>
-              <div className="relative flex-grow sm:w-64">
-                <input
-                  id="summarySearchInput"
-                  type="text"
-                  placeholder="Enter BOM Code..."
-                  className="w-full rounded-md border border-slate-300 pl-3 pr-8 py-1.5 text-sm focus:border-blue-500 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-white uppercase transition-colors"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && e.target.value.trim()) {
-                      fetchBOMByCode(e.target.value.trim().toUpperCase());
-                    }
-                  }}
-                />
-                <FontAwesomeIcon
-                  icon={faMagnifyingGlass}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={isRecordLoading}
-                onClick={() => {
-                  const inputVal =
-                    document.getElementById("summarySearchInput")?.value;
-                  if (inputVal?.trim()) {
-                    fetchBOMByCode(inputVal.trim().toUpperCase());
-                  }
-                }}
-                className={`px-4 py-1.5 rounded-md text-sm font-bold shadow-sm transition-colors whitespace-nowrap ${
-                  isRecordLoading
-                    ? "bg-slate-400 text-white cursor-not-allowed"
-                    : "bg-blue-600 hover:bg-blue-700 text-white"
-                }`}
-              >
-                Load
-              </button>
-            </div>
-
-            {/* Export Button only shows if a BOM is loaded */}
-            {form.bomCode && (
-              <button
-                type="button"
-                onClick={() => {
-                  const printContent = document.getElementById(
-                    "printable-bom-summary",
-                  );
-                  const printWindow = window.open(
-                    "",
-                    "_blank",
-                    "width=900,height=800",
-                  );
-
-                  printWindow.document.write(`
-                    <!DOCTYPE html>
-                    <html>
-                      <head>
-                        <title>BOM - ${form.bomCode}</title>
-                        <style>
-                          body { font-family: Arial, sans-serif; padding: 40px; color: #333; }
-                          .header-title { text-align: center; margin-bottom: 5px; font-size: 26px; text-transform: uppercase; font-weight: bold; }
-                          .header-subtitle { text-align: center; margin-bottom: 30px; font-size: 14px; color: #666; }
-                          .info-grid { display: flex; justify-content: space-between; margin-bottom: 30px; font-size: 14px; }
-                          .info-col { width: 48%; }
-                          .info-row { margin-bottom: 8px; border-bottom: 1px dotted #ccc; padding-bottom: 4px;}
-                          .info-label { font-weight: bold; color: #555; display: inline-block; width: 140px; }
-                          table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 12px; }
-                          th, td { border: 1px solid #ddd; padding: 10px; }
-                          th { background-color: #f4f4f4; text-align: left; text-transform: uppercase; font-size: 11px; }
-                          .text-right { text-align: right; }
-                          .text-center { text-align: center; }
-                          .section-title { font-size: 16px; font-weight: bold; text-transform: uppercase; margin-bottom: 10px; border-bottom: 2px solid #333; padding-bottom: 5px;}
-                        </style>
-                      </head>
-                      <body>
-                        ${printContent.innerHTML}
-                      </body>
-                    </html>
-                  `);
-                  printWindow.document.close();
-                  printWindow.focus();
-                  setTimeout(() => {
-                    printWindow.print();
-                    printWindow.close();
-                  }, 300);
-                }}
-                className="bg-red-500 hover:bg-red-600 text-white px-4 py-1.5 rounded-md flex items-center justify-center gap-2 text-sm font-bold shadow-sm transition-colors w-full sm:w-auto"
-              >
-                <FontAwesomeIcon icon={faFilePdf} /> Export to PDF
-              </button>
-            )}
-          </div>
-
-          {/* Empty State */}
-          {!form.bomCode ? (
-            <div className="flex flex-col items-center justify-center p-12 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700 m-4">
-              <FontAwesomeIcon
-                icon={faInfoCircle}
-                className="text-4xl mb-4 text-slate-300 dark:text-slate-600"
-              />
-              <p className="text-slate-500 dark:text-slate-400 text-center">
-                Please search for a BOM Code above to view its summary.
-              </p>
-            </div>
-          ) : (
-            <div className="m-4">
-              {/* Read-Only Visible UI */}
-              <div className="bg-white dark:bg-slate-800 p-8 rounded-xl shadow-sm border border-slate-200 dark:border-slate-700">
-                <div id="printable-bom-summary">
-                  <div className="header-title">Bill of Materials</div>
-                  <div className="header-subtitle">
-                    BOM Code: <strong>{form.bomCode}</strong>
-                  </div>
-
-                  <div className="info-grid flex flex-col md:flex-row justify-between mb-8 gap-6 text-sm text-slate-700 dark:text-slate-300">
-                    <div className="info-col w-full md:w-1/2">
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Item Code:
-                        </span>{" "}
-                        {form.itemCode || "-"}
-                      </div>
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Description:
-                        </span>{" "}
-                        {form.itemDescription || "-"}
-                      </div>
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Inventory Type:
-                        </span>{" "}
-                        {form.invType || "-"}
-                      </div>
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Status:
-                        </span>{" "}
-                        {form.active === "Y" ? "Active" : "Inactive"}
-                      </div>
-                    </div>
-                    <div className="info-col w-full md:w-1/2">
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Effectivity Date:
-                        </span>{" "}
-                        {form.bomDate}
-                      </div>
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Batch Qty:
-                        </span>{" "}
-                        <span className="font-mono text-blue-600 dark:text-blue-400 font-semibold">
-                          {form.quantity} {form.uom}
-                        </span>
-                      </div>
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Work Center:
-                        </span>{" "}
-                        {form.workCenter}{" "}
-                        {form.workCenterName ? `- ${form.workCenterName}` : ""}
-                      </div>
-                      <div className="info-row flex mb-2">
-                        <span className="info-label font-bold w-36">
-                          Remarks:
-                        </span>{" "}
-                        {form.remarks || "-"}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="section-title text-lg font-bold mb-4 text-slate-800 dark:text-slate-200 uppercase tracking-wide border-b border-slate-300 dark:border-slate-600 pb-2">
-                    Components
-                  </div>
-
-                  <table className="w-full text-left text-sm border-collapse mb-4 text-slate-700 dark:text-slate-300">
-                    <thead className="bg-slate-100 dark:bg-slate-700/50">
-                      <tr>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2 text-center w-12">
-                          LN
-                        </th>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2 w-20 text-center">
-                          Type
-                        </th>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2 w-32">
-                          Item Code
-                        </th>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2">
-                          Component Description
-                        </th>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2 text-center w-20">
-                          UOM
-                        </th>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2 text-right w-28">
-                          Qty Needed
-                        </th>
-                        <th className="border border-slate-200 dark:border-slate-600 p-2 text-right w-24">
-                          Scrap Rate
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {lines
-                        .filter((l) => String(l.itemCode).trim() !== "")
-                        .map((line, idx) => (
-                          <tr
-                            key={idx}
-                            className="hover:bg-slate-50 dark:hover:bg-slate-700/30"
-                          >
-                            <td className="border border-slate-200 dark:border-slate-600 p-2 text-center">
-                              {idx + 1}
-                            </td>
-                            <td className="border border-slate-200 dark:border-slate-600 p-2 text-center font-bold">
-                              {line.invType}
-                            </td>
-                            <td className="border border-slate-200 dark:border-slate-600 p-2 font-mono">
-                              {line.itemCode}
-                            </td>
-                            <td className="border border-slate-200 dark:border-slate-600 p-2">
-                              {line.itemDescription}
-                            </td>
-                            <td className="border border-slate-200 dark:border-slate-600 p-2 text-center">
-                              {line.uom}
-                            </td>
-                            <td className="border border-slate-200 dark:border-slate-600 p-2 text-right font-mono text-blue-700 dark:text-blue-400 font-semibold">
-                              {line.qtyNeeded}
-                            </td>
-                            <td className="border border-slate-200 dark:border-slate-600 p-2 text-right font-mono text-slate-500">
-                              {line.scrapRate}%
-                            </td>
-                          </tr>
-                        ))}
-                      {lines.filter((l) => String(l.itemCode).trim() !== "")
-                        .length === 0 && (
-                        <tr>
-                          <td
-                            colSpan="7"
-                            className="border border-slate-200 dark:border-slate-600 p-6 text-center text-slate-400"
-                          >
-                            No components have been added yet.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          <ProdBOMSummaryTab
+            printRef={summaryPrintRef}
+            masterList={masterList}
+            form={form}
+            lines={lines}
+            isRecordLoading={isRecordLoading}
+            onLoadBOM={fetchBOMByCode}
+          />
         </div>
       </div>
 

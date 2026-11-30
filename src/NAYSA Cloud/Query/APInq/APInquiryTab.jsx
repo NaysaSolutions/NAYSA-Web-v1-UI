@@ -22,7 +22,7 @@ import {
 import SearchGlobalReportTable from "@/NAYSA Cloud/Lookup/SearchGlobalReportTable.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import APInquirySummaryCard from "./APInquirySummaryCard.jsx";
-import APBeginningBalanceModal from "./APBeginningBalanceModal.jsx";
+import APBeginningBalanceModal, { downloadBeginningBalanceTemplate } from "./APBeginningBalanceModal.jsx";
 
 const ENDPOINT = "getAPInquiry";
 
@@ -434,6 +434,8 @@ const APInquiryTab = forwardRef(function APInquiryTab({ registerActions }, ref) 
       onFind: fetchRecord,
       onReset: handleReset,
       onBeginningBalance: () => setShowBeginningBalance(true),
+      onDownloadBeginningBalanceTemplate: () =>
+        downloadBeginningBalanceTemplate({ balanceType: "AP", branchCode, ledgerType: "AP" }),
       onPrint: () => window.print(),
       onExport: handleExport,
       onViewDoc: undefined,

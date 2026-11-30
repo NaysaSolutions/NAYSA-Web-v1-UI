@@ -10,7 +10,7 @@ const showPrintError = (error) => {
   return useSwalErrorAlert("Printing Error", message);
 };
 
-const openPdfPreview = (pdfBlob) => {
+export const openPdfPreview = (pdfBlob) => {
   const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
   let previewWindow = null;
 

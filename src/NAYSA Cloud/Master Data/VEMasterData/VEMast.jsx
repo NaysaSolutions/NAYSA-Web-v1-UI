@@ -1,3 +1,5 @@
+import InventoryMasterUpload from "../InventoryMasterUpload.jsx";
+import { faFileUpload } from "@fortawesome/free-solid-svg-icons";
 // src/NAYSA Cloud/Master Data/VEMasterData/VEMast.jsx
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -110,6 +112,8 @@ const sqlResult = (response) => {
 const VEMast = () => {
   const { user } = useAuth();
   const userCode = user?.USER_CODE || user?.userCode || user?.code || "";
+  const isMiracle = String(userCode).trim().toUpperCase() === "MIRACLE";
+  const [uploadOpen, setUploadOpen] = useState(false);
 
   const { pagePermission, isReadOnly, isFullAccess, canAdd, canEdit, canSave, canDelete } =
     usePagePermission("VEMast");
@@ -383,6 +387,14 @@ const VEMast = () => {
   const headerButtons = useMemo(() => {
     if (activeTab === "setup") {
       return [
+        ...(isMiracle ? [{
+              key: "upload",
+              label: <span className="hidden sm:inline ml-1">Upload</span>,
+              icon: faFileUpload,
+              onClick: () => setUploadOpen(true),
+              disabled: isLoading,
+              className: `${baseBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-50`,
+          }] : []),
         { key: "add", label: <span className="hidden sm:inline ml-1">Add</span>, icon: faPlus, onClick: handleAdd, disabled: !canAdd || isLoading, className: `${baseBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-50` },
         { key: "save", label: <span className="hidden sm:inline ml-1">Save</span>, icon: faSave, onClick: saveItem, disabled: !isEditing || !canSave || isLoading, className: `${baseBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-50` },
         { key: "reset", label: <span className="hidden sm:inline ml-1">Reset</span>, icon: faUndo, onClick: handleReset, disabled: isLoading, className: `${baseBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-50` },
@@ -405,10 +417,13 @@ const VEMast = () => {
     }
 
     return [];
-  }, [activeTab, handleAdd, canAdd, isLoading, saveItem, isEditing, canSave, handleReset, deleteItem, form.itemCode, form.__isNew, canDelete, loadMasterList, refState.canSave]);
+  }, [activeTab, isMiracle, handleAdd, canAdd, isLoading, saveItem, isEditing, canSave, handleReset, deleteItem, form.itemCode, form.__isNew, canDelete, loadMasterList, refState.canSave]);
 
   return (
     <div className="global-ref-main-div-ui">
+      {isMiracle && uploadOpen && (
+        <InventoryMasterUpload inventoryType="VE" onClose={() => setUploadOpen(false)} onUploaded={loadMasterList} />
+      )}
       {isLoading && !isRecordLoading && <LoadingSpinner />}
       <div className="global-ref-header-ui">
         <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-3">

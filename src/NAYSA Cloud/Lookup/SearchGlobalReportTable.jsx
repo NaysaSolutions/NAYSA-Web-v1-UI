@@ -2173,7 +2173,7 @@ const SearchGlobalReportTable = forwardRef(
               <span className="font-bold text-gray-800">
                 {(safePage - 1) * rowsPerPage + 1}
               </span>
-              â€“
+              {" - "}
               <span className="font-bold text-gray-800">
                 {Math.min(safePage * rowsPerPage, totalItems)}
               </span>{" "}

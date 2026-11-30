@@ -36,21 +36,23 @@ const displayValue = (row, column) => {
   return value ?? "";
 };
 
-const SearchProjectBOQ = ({ isOpen, branchCode, onClose }) => {
+const SearchProjectBOQ = ({ isOpen, branchCode, onClose, source = "MR" }) => {
   const [filters, setFilters] = useState(emptyFilters);
   const [sortConfig, setSortConfig] = useState({ key: "boqNo", direction: "desc" });
   const debouncedFilters = useDebounce(filters, 300);
   const hasActiveFilters = Object.values(filters).some(Boolean);
 
   const { data: rows = [], isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["lookupOpenPRJBOQ", branchCode],
+    queryKey: ["lookupOpenPRJBOQ", branchCode, source],
     queryFn: async () => {
-      const response = await apiClient.get("/lookupOpenPRJBOQ", { params: { branchCode } });
+      const response = source === "PR"
+        ? await apiClient.get("/getPR", { params: { branchCode, BOQ_LOOKUP: 1 } })
+        : await apiClient.get("/lookupOpenPRJBOQ", { params: { branchCode } });
       const raw = response?.data?.data?.[0]?.result ?? "[]";
       return Array.isArray(raw) ? raw : JSON.parse(raw);
     },
     enabled: isOpen && Boolean(branchCode),
-    staleTime: 1000 * 60,
+    staleTime: source === "PR" ? 0 : 1000 * 60,
     placeholderData: keepPreviousData,
   });
 
@@ -90,7 +92,7 @@ const SearchProjectBOQ = ({ isOpen, branchCode, onClose }) => {
             <table className="min-w-full table-fixed border-separate border-spacing-0">
               <thead className="sticky top-0 z-10 bg-slate-200"><tr>{columns.map((column) => <th key={column.key} className={`global-lookup-th-ui ${column.width}`}><div onClick={() => handleSort(column.key)} className="group mb-1 flex cursor-pointer items-center gap-3"><span className="global-lookup-th-text-ui">{column.label}</span><FontAwesomeIcon icon={faSort} className={`mb-1 text-[10px] ${sortConfig.key === column.key ? "text-gray-600" : "opacity-30 group-hover:opacity-100"}`} /></div><div className="relative"><input type="text" value={filters[column.key]} onChange={(event) => setFilters((current) => ({ ...current, [column.key]: event.target.value }))} placeholder="Filter..." className="global-lookup-filter-text-ui" /><FontAwesomeIcon icon={faSearch} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400" /></div></th>)}</tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredRows.length ? filteredRows.map((row) => <tr key={row.boqId || row.boqNo} onClick={() => onClose(row)} className="cursor-pointer transition-colors hover:bg-blue-50">{columns.map((column) => <td key={column.key} className={`global-lookup-td-ui ${column.key === "boqNo" ? "font-bold" : ""} ${column.amount || column.number ? "text-right" : ""}`}>{displayValue(row, column)}</td>)}</tr>) : <tr><td colSpan={columns.length} className="px-4 py-20 text-center text-sm italic text-slate-400">No open Bill of Quantity records found.</td></tr>}
+                {filteredRows.length ? filteredRows.map((row) => <tr key={source === "PR" ? row.BOQ_ID : row.boqId || row.boqNo} onClick={() => onClose(row)} className="cursor-pointer transition-colors hover:bg-blue-50">{columns.map((column) => <td key={column.key} className={`global-lookup-td-ui ${column.key === "boqNo" ? "font-bold" : ""} ${column.amount || column.number ? "text-right" : ""}`}>{displayValue(row, column)}</td>)}</tr>) : <tr><td colSpan={columns.length} className="px-4 py-20 text-center text-sm italic text-slate-400">No open Bill of Quantity records found.</td></tr>}
               </tbody>
             </table>
           )}

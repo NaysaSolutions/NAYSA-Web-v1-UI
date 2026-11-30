@@ -7,9 +7,13 @@ import {
   faChevronLeft,
   faChevronRight,
   faFlask,
+  faLayerGroup,
   faMagnifyingGlass,
   faPenToSquare,
   faPlus,
+  faDownload,
+  faFileArrowUp,
+  faAngleDown,
   faRotateLeft,
   faSave,
   faSliders,
@@ -20,6 +24,7 @@ import {
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import { apiClient } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
 import ButtonBar from "@/NAYSA Cloud/Global/ButtonBar";
+import ProductionTemplateUpload, { downloadProductionTemplate } from "../ProductionTemplateUpload.jsx";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import {
   useSwalDeleteConfirm,
@@ -40,6 +45,8 @@ import RentArea from "./ProdFOHSetup/RentArea.jsx";
 import LaboratoryCodes from "./ProdFOHSetup/LaboratoryCodes.jsx";
 import FOHStandard from "./ProdFOHSetup/FOHStandard.jsx";
 import FOHStandardSummary from "./ProdFOHSetup/FOHStandardSummary.jsx";
+import FOHBOM360Inquiry from "./ProdFOHSetup/FOHBOM360Inquiry.jsx";
+import FOHBOM360Export from "./ProdFOHSetup/FOHBOM360Export.jsx";
 import RentSetup from "./ProdFOHSetup/RentSetup.jsx";
 import LaboratorySetup from "./ProdFOHSetup/LaboratorySetup.jsx";
 
@@ -112,6 +119,7 @@ const referenceTabs = [
 const standardSetupTabs = [
   { key: "setup", label: "FOH Labor Standard", icon: faSliders },
   { key: "summary", label: "FOH Labor Standard Summary", icon: faCalculator },
+  { key: "inquiry", label: "BOM 360° Inquiry", icon: faLayerGroup },
 ];
 
 const otherSetupTabs = [
@@ -148,7 +156,52 @@ const toDisplayDate = (value) => {
 
 const HISTORY_REFRESH_INTERVAL = 30000;
 
+const fohUploadSheets = [
+  {
+    name: "FOH Setup", key: "headers", maxRows: 1000,
+    columns: [
+      { label: "BOM Code", key: "bomCode" },
+      { label: "FOH Effectivity Date", key: "dateText" },
+      { label: "Remarks", key: "remarks" },
+    ],
+  },
+  {
+    name: "Labor Details", key: "labor", maxRows: 5000,
+    columns: [
+      { label: "BOM Code", key: "bomCode" },
+      { label: "FOH Effectivity Date", key: "dateText" },
+      { label: "Process Code", key: "processCode" },
+      { label: "Department / RC Code", key: "rcCode" },
+      { label: "Designation / Labor Class Code", key: "designationCode" },
+      { label: "Head Count", key: "headCount" },
+      { label: "Man-hour Rate", key: "manHourRate" },
+      { label: "Cycle Time", key: "cycleTime" },
+    ],
+  },
+];
+
+const fohExampleSheets = [{
+  name: "Sample Data",
+  rows: [
+    ["Example only. Enter your company codes on the FOH Setup and Labor Details sheets."],
+    ["FOH Setup"],
+    fohUploadSheets[0].columns.map(({ label }) => label),
+    ["BOM-SAMPLE", "2026-12-01", "Sample labor setup"],
+    [],
+    ["Labor Details"],
+    fohUploadSheets[1].columns.map(({ label }) => label),
+    ["BOM-SAMPLE", "2026-12-01", "PROC-01", "PROD", "OPERATOR", 2, 120, ""],
+    ["BOM-SAMPLE", "2026-12-01", "PROC-01", "PROD", "HELPER", 1, 95, 0.5],
+    [],
+    ["Match BOM Code and FOH date on both sheets. Use YYYY-MM-DD."],
+    ["Leave Cycle Time blank to use the effective BOM Process cycle time."],
+  ],
+}];
+
 const ProdFOHSetup = () => {
+  const [isDownloadingStandard, setIsDownloadingStandard] = useState(false);
+  const [showStandardUpload, setShowStandardUpload] = useState(false);
+  const standardAddMenuRef = useRef(null);
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const formTopRef = useRef(null);
@@ -228,6 +281,49 @@ const ProdFOHSetup = () => {
 
   const resetStandardSummary = () => {
     queryClient.setQueryData(["prodFOHStandardSummary"], []);
+  };
+
+  const [bom360Detail, setBom360Detail] = useState(null);
+  const [isBom360DetailLoading, setIsBom360DetailLoading] = useState(false);
+
+  const {
+    data: bom360Rows = [],
+    isFetching: isBom360Loading,
+    refetch: findBom360,
+  } = useQuery({
+    queryKey: ["prodBOM360Inquiry"],
+    queryFn: async () =>
+      parseResult(await apiClient.get("/prodFOHSetup/loadBOM360")),
+    enabled: false,
+    gcTime: 1000 * 60 * 30,
+  });
+
+  const loadBOM360Detail = async ({ bomId, bomCode }) => {
+    const response = await apiClient.post("/prodFOHSetup/getBOM360", {
+      json_data: { bomId, bomCode },
+    });
+    const record = parseResult(response)?.[0];
+    if (!record) throw new Error("The selected BOM 360° detail could not be loaded.");
+    const asArray = (value) => Array.isArray(value) ? value : value ? JSON.parse(value) || [] : [];
+    return {
+      ...record,
+      components: asArray(record.components),
+      processes: asArray(record.processes),
+      laborCrew: asArray(record.laborCrew),
+    };
+  };
+
+  const handleInspectBOM360 = async (row) => {
+    if (!row?.bomId && !row?.bomCode) return;
+    try {
+      setIsBom360DetailLoading(true);
+      setBom360Detail(null);
+      setBom360Detail(await loadBOM360Detail(row));
+    } catch (error) {
+      useSwalErrorAlertAPI("BOM 360° Inquiry", error);
+    } finally {
+      setIsBom360DetailLoading(false);
+    }
   };
 
   const resetForm = () => {
@@ -701,6 +797,7 @@ const ProdFOHSetup = () => {
         }));
       }
       queryClient.invalidateQueries({ queryKey: ["prodFOHStandardSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["prodBOM360Inquiry"] });
       useSwalSuccessAlert("Saved", "FOH Standard Setup saved successfully.");
     },
     onError: (error) => useSwalErrorAlertAPI("Save Failed", error),
@@ -715,6 +812,7 @@ const ProdFOHSetup = () => {
         return;
       }
       queryClient.invalidateQueries({ queryKey: ["prodFOHStandardSummary"] });
+      queryClient.invalidateQueries({ queryKey: ["prodBOM360Inquiry"] });
       useSwalDeleteRecord("Deleted", "FOH Standard Setup deleted successfully.");
     },
     onError: (error) => useSwalErrorAlertAPI("Delete Failed", error),
@@ -1619,7 +1717,55 @@ const ProdFOHSetup = () => {
     };
   }, []);
 
+  const downloadExistingStandards = async () => {
+    setIsDownloadingStandard(true);
+    try {
+      const records = parseResult(await apiClient.get("/prodFOHSetup/loadStandard"));
+      if (!records.length) {
+        useSwalErrorAlert("Download Existing", "There are no saved FOH Labor Standards to download.");
+        return;
+      }
+
+      const headers = [];
+      const labor = [];
+      const asArray = (value) => Array.isArray(value) ? value : value ? JSON.parse(value) : [];
+      for (let index = 0; index < records.length; index += 4) {
+        const details = await Promise.all(records.slice(index, index + 4).map(async (row) => {
+          const response = await apiClient.post("/prodFOHSetup/getStandard", {
+            json_data: { fohStandardId: row.fohStandardId, bomId: row.bomId },
+          });
+          const record = parseResult(response)?.[0];
+          if (!record) throw new Error("Could not load FOH details for " + row.bomCode + ".");
+          return record;
+        }));
+
+        for (const record of details) {
+          const key = {
+            bomCode: record.bomCode,
+            dateText: String(record.fohEffectivityDate || "").slice(0, 10),
+          };
+          headers.push({ ...key, remarks: record.remarks });
+          for (const process of asArray(record.dt1)) {
+            for (const rate of asArray(process.rateDetails)) {
+              labor.push({ ...rate, ...key, processCode: process.processCode });
+            }
+          }
+        }
+      }
+
+      await downloadProductionTemplate(
+        "FOH_Labor_Setup_Existing.xlsx",
+        fohUploadSheets.map((sheet) => ({ ...sheet, data: sheet.key === "headers" ? headers : labor })),
+      );
+    } catch (error) {
+      useSwalErrorAlert("Download Existing", error?.response?.data?.message || error.message || "Unable to download FOH Labor Standards.");
+    } finally {
+      setIsDownloadingStandard(false);
+    }
+  };
+
   const isBusy =
+    isDownloadingStandard ||
     isListLoading ||
     isRentAreaListLoading ||
     isStandardSummaryLoading ||
@@ -1636,7 +1782,28 @@ const ProdFOHSetup = () => {
 
   return (
     <div className="global-ref-main-div-ui">
-      {isBusy && <LoadingSpinner />}
+      {showStandardUpload && (
+        <ProductionTemplateUpload
+          title="Upload FOH Labor Setup"
+          instructions="Match the BOM Code and FOH Effectivity Date on both entry sheets. Use existing codes and dates in YYYY-MM-DD format. Leave Cycle Time blank to use the BOM Process value."
+          sheets={fohUploadSheets}
+          submit={async (uploadOperation, json_data) => {
+            const response = await apiClient.post("/prodFOHSetup/upsertStandard", { uploadOperation, json_data });
+            return response.data;
+          }}
+          summary={({ setupCount, laborCount }) => setupCount + " FOH setup(s) and " + laborCount + " labor detail(s) ready to upload."}
+          onClose={() => setShowStandardUpload(false)}
+          onImported={async ({ setupCount }) => {
+            setShowStandardUpload(false);
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["prodFOHStandardSummary"] }),
+              queryClient.invalidateQueries({ queryKey: ["prodBOM360Inquiry"] }),
+            ]);
+            useSwalSuccessAlert("Upload Template", setupCount + " FOH setup(s) uploaded.");
+          }}
+        />
+      )}
+      {(isBusy || isBom360Loading) && <LoadingSpinner />}
 
       <div className="global-ref-header-ui">
         <div className="grid w-full grid-cols-1 items-center gap-3 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
@@ -1749,17 +1916,41 @@ const ProdFOHSetup = () => {
               />
             )}
             {activeTab === "standard" && activeStandardTab === "setup" && (
-              <ButtonBar
-                buttons={[
-                  {
-                    key: "add-standard",
-                    label: "Add",
-                    icon: faPlus,
-                    onClick: () => {
-                      resetStandardSetup();
-                      setIsStandardEditing(true);
-                    },
-                  },
+              <div className="flex items-center gap-1">
+                <details ref={standardAddMenuRef} className="relative" onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                }}>
+                  <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs text-white hover:bg-blue-700">
+                    <FontAwesomeIcon icon={faPlus} /> Add <FontAwesomeIcon icon={faAngleDown} />
+                  </summary>
+                  <div className="absolute right-0 top-full z-[60] mt-1 w-44 rounded-md border border-blue-100 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                    {[
+                      ["New FOH Setup", faPlus, () => {
+                        resetStandardSetup();
+                        setIsStandardEditing(true);
+                      }],
+                      ["Download Template", faDownload, async () => {
+                        try {
+                          await downloadProductionTemplate("FOH_Labor_Setup_Template.xlsx", fohUploadSheets, fohExampleSheets);
+                        } catch {
+                          useSwalErrorAlert("Download Template", "Unable to generate the FOH Labor Setup template.");
+                        }
+                      }],
+                      ["Download Existing", faDownload, downloadExistingStandards],
+                      ["Upload Template", faFileArrowUp, () => setShowStandardUpload(true)],
+                    ].map(([label, icon, action]) => (
+                      <button key={label} type="button" disabled={isBusy}
+                        className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-xs hover:bg-blue-50 disabled:opacity-50 dark:text-white dark:hover:bg-slate-700"
+                        onClick={() => {
+                          standardAddMenuRef.current.open = false;
+                          action();
+                        }}
+                      ><FontAwesomeIcon icon={icon} fixedWidth className="text-blue-600 dark:text-blue-300" />{label}</button>
+                    ))}
+                  </div>
+                </details>
+                <ButtonBar
+                  buttons={[
                   {
                     key: "save-standard",
                     label: "Save",
@@ -1777,7 +1968,8 @@ const ProdFOHSetup = () => {
                     onClick: resetStandardSetup,
                   },
                 ]}
-              />
+                />
+              </div>
             )}
             {activeTab === "standard" && activeStandardTab === "summary" && (
               <ButtonBar
@@ -1798,6 +1990,20 @@ const ProdFOHSetup = () => {
                   },
                 ]}
               />
+            )}
+            {activeTab === "standard" && activeStandardTab === "inquiry" && (
+              <div className="flex items-center gap-1">
+                <ButtonBar
+                  buttons={[{
+                    key: "find-bom-360",
+                    label: "Find",
+                    icon: faMagnifyingGlass,
+                    onClick: () => findBom360(),
+                    disabled: isBom360Loading,
+                  }]}
+                />
+                <FOHBOM360Export rows={bom360Rows} loadDetail={loadBOM360Detail} disabled={isBom360Loading} />
+              </div>
             )}
             {activeTab === "other" && activeOtherTab === "rent" && (
               <ButtonBar
@@ -2065,6 +2271,19 @@ const ProdFOHSetup = () => {
                     data={standardSummary}
                     isLoading={isStandardSummaryLoading}
                     onRefresh={() => findStandardSummary()}
+                  />
+                </div>
+                <div className={activeStandardTab === "inquiry" ? "" : "hidden"}>
+                  <FOHBOM360Inquiry
+                    rows={bom360Rows}
+                    onInspectBOM={handleInspectBOM360}
+                    detail={bom360Detail}
+                    isDetailLoading={isBom360DetailLoading}
+                    onCloseDetail={() => setBom360Detail(null)}
+                    onOpenFOHStandard={(item) => {
+                      setBom360Detail(null);
+                      handleEditStandard(item);
+                    }}
                   />
                 </div>
               </div>

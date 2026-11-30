@@ -91,6 +91,7 @@ export default function APINQ() {
       onFind:           prev.onFind           ?? (() => {}),
       onReset:          prev.onReset          ?? (() => {}),
       onBeginningBalance: prev.onBeginningBalance ?? (() => {}),
+      onDownloadBeginningBalanceTemplate: prev.onDownloadBeginningBalanceTemplate ?? (() => {}),
       onPrint:          prev.onPrint          ?? (() => window.print()),
       onViewDoc:        prev.onViewDoc        ?? (() => window.open("/public/NAYSA AP Inquiry.pdf", "_blank")),
       onOpenBal:        prev.onOpenBal        ?? (() => {}),
@@ -110,6 +111,8 @@ export default function APINQ() {
         return actions.onReset?.();
       case "beginningBalance":
         return actions.onBeginningBalance?.();
+      case "downloadBeginningBalanceTemplate":
+        return actions.onDownloadBeginningBalanceTemplate?.();
       case "print":
         return actions.onPrint?.();
       case "viewDoc":

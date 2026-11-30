@@ -1,3 +1,5 @@
+import InventoryMasterUpload from "../InventoryMasterUpload.jsx";
+import { faFileUpload } from "@fortawesome/free-solid-svg-icons";
 // src/NAYSA Cloud/Reference File/MSMast.jsx
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
@@ -76,6 +78,8 @@ const MSMast = () => {
 
     const { user } = useAuth();
     const userCode = user?.USER_CODE || user?.userCode || user?.code || "";
+    const isMiracle = String(userCode).trim().toUpperCase() === "MIRACLE";
+    const [uploadOpen, setUploadOpen] = useState(false);
 
     const {
         pagePermission,
@@ -503,6 +507,14 @@ const MSMast = () => {
             const hasRecord = String(form?.itemCode || "").trim() && !form.__isNew;
 
             return [
+                ...(isMiracle ? [{
+                    key: "upload",
+                    label: <span className="hidden sm:inline ml-1">Upload</span>,
+                    icon: faFileUpload,
+                    onClick: () => setUploadOpen(true),
+                    disabled: isLoading,
+                    className: `${baseBtn} bg-blue-600 hover:bg-blue-700 disabled:opacity-50`,
+                }] : []),
                 {
                     key: "add",
                     label: <span className="hidden sm:inline ml-1">Add</span>,
@@ -595,10 +607,13 @@ const MSMast = () => {
         }
 
         return [];
-    }, [activeTab, isLoading, isEditing, form, refState, isReadOnly, canAdd, canEdit, canSave, canDelete, isFullAccess]);
+    }, [activeTab, isMiracle, isLoading, isEditing, form, refState, isReadOnly, canAdd, canEdit, canSave, canDelete, isFullAccess]);
 
     return (
         <div className="global-ref-main-div-ui">
+            {isMiracle && uploadOpen && (
+                <InventoryMasterUpload inventoryType="MS" onClose={() => setUploadOpen(false)} onUploaded={loadMasterList} />
+            )}
             <div className="global-ref-header-ui">
                 <div className="w-full flex flex-col lg:flex-row items-center justify-between gap-3">
                     {/* LEFT: title + tabs grouped together */}

@@ -31,6 +31,7 @@ import ItemMastLookupModal from "../../../Lookup/SearchItemMast.jsx";
 import JobCodeLookupModal from "../../../Lookup/SearchJobCodesRef.jsx";
 import ExcelBatchUploadModal from "../../../Lookup/SearchGlobalExcelBatchUpload.jsx";
 import BarcodeQrReaderModal from "../../../Lookup/SearchGlobalQRBarCodeReader.jsx";
+import PR_BOQ, { BOQ_PR_TYPE, makePRBOQDetails } from "./PR_BOQ.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import GlobalApprovalStatus from "@/NAYSA Cloud/Approval/GlobalApprovalStatus.jsx";
 import GlobalDocumentStatus from "@/NAYSA Cloud/Approval/GlobalDocumentStatus.jsx";
@@ -231,6 +232,7 @@ const resolveDecimalPlaces = (...values) => {
 
     // UI state
     activeTab: "basic",
+    BOQ_ID: "",
     isLoading: false,
     showSpinner: false,
     isDocNoDisabled: true,
@@ -321,6 +323,7 @@ const resolveDecimalPlaces = (...values) => {
     originalDocStatus,
 
     activeTab,
+    BOQ_ID,
     isLoading,
     showSpinner,
 
@@ -386,6 +389,7 @@ const resolveDecimalPlaces = (...values) => {
     detailRowsRef.current = detailRows || [];
   }, [detailRows]);
 
+  const isBoqPR = selectedPrTranType === BOQ_PR_TYPE;
   const isJobOrder = selectedPrTranType === "PR02";
   const [focusedCell, setFocusedCell] = useState(null);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
@@ -738,6 +742,7 @@ useEffect(() => {
       reqRcName: "",
       dateNeeded: nextDateNeeded,
       selectedPrTranType:"PR01",
+      BOQ_ID: "",
       selectedPrType:"PR11",
       
       refPrNo1: "",
@@ -896,6 +901,8 @@ const fetchTranData = async (documentNo, branchCode,direction='') => {
       reqRcCode: data.reqRcCode,
       reqRcName: data.reqRcName,
       selectedPrTranType: data.prTranType,
+      BOQ_ID: data.BOQ_ID ?? "",
+      activeTab: data.prTranType === BOQ_PR_TYPE ? activeTab : "basic",
       selectedPrType: data.prType,
       refPrNo1: data.refPrNo1,
       refPrNo2: data.refPrNo2,
@@ -1165,6 +1172,7 @@ const handleCloseItemLookup = async (selectedItems) => {
 
 
 const handleAddBlankRow = (index) => {
+  if (isBoqPR) return;
 
   if (documentStatus !=="O"){
         return;
@@ -1206,7 +1214,32 @@ const handleAddBlankRow = (index) => {
  
 
   const handlePrTranTypeChange = (e) => {
-    updateState({ selectedPrTranType: e.target.value });
+    const isBoqType = e.target.value === BOQ_PR_TYPE;
+    updateState({ selectedPrTranType: e.target.value, activeTab: isBoqType ? "boq" : "basic", BOQ_ID: "" });
+  };
+
+  const handleBoqSelected = (boq, selectedBranch, departmentName) => {
+    const rows = makePRBOQDetails(boq, headerDateNeeded, decQty);
+    if (!rows.length) return false;
+    setState((current) => {
+      if (current.documentID || current.branchCode !== selectedBranch || current.selectedPrTranType !== BOQ_PR_TYPE) return current;
+      // Default the editable PR header from the selected BOQ's project department.
+      return {
+        ...current,
+        BOQ_ID: boq.BOQ_ID,
+        ...(boq.RC_CODE ? {
+          rcCode: boq.RC_CODE,
+          rcName: departmentName,
+          reqRcCode: boq.RC_CODE,
+          reqRcName: departmentName,
+        } : {}),
+        remarks: boq.PARTICULAR ?? "",
+        refPrNo1: boq.BOQ_NO,
+        detailRows: rows,
+      };
+    });
+    updateTotals(rows);
+    return true;
   };
 
   const handlePrTypeChange = (e) => {
@@ -1220,6 +1253,7 @@ const handleAddBlankRow = (index) => {
   // When user clicks the "Add Line" button
   // When user clicks the "Add Line" button
   const handleAddRowClick = async () => {
+    if (isBoqPR) return;
 
       if (documentStatus !=="O"){
         return;
@@ -1715,6 +1749,7 @@ if (field === 'prStatus') {
         reqRcCode: reqRcCode || "",
         reqRcName: reqRcName || "",
         prTranType: selectedPrTranType,
+        BOQ_ID: BOQ_ID || null,
         dateNeeded: headerDateNeeded || null,
         prType: selectedPrType,
         refPrNo1: refPrNo1 || "",
@@ -1725,7 +1760,9 @@ if (field === 'prStatus') {
         // ⬇️ THIS PART guarantees ALL CURRENT detailRows (including newly added) are sent
         dt1: normalizedDetailRows.map((row, index) => ({
           prId: documentID || "",
-          groupId: row.groupId || "",       
+          groupId: row.groupId || "",
+          BOQ_GROUP_ID: row.BOQ_GROUP_ID || null,
+          BOQ_LINE_NO: row.BOQ_LINE_NO ?? null,
           invType: row.invType || "",
           prStatus:row.prStatus|| "O",
           lnNo: index + 1,
@@ -1947,7 +1984,8 @@ const handleHeaderStatusChange = (value) => {
       documentDate: commonDate,
       headerDateNeeded: copiedDateNeeded,
       dateNeeded: copiedDateNeeded,
-      detailRows: updatedRows,
+      detailRows: isBoqPR ? [] : updatedRows,
+      ...(isBoqPR ? { BOQ_ID: "", activeTab: "boq" } : {}),
       isFetchDisabled: false,
       isFormDisabled: false,
       appLevel: 0,
@@ -1958,7 +1996,7 @@ const handleHeaderStatusChange = (value) => {
       (acc, r) => acc + (parseFormattedNumber(r.qtyNeeded) || 0),
       0
     );
-    updateTotalsDisplay(totalQty);
+    updateTotalsDisplay(isBoqPR ? 0 : totalQty);
   }
 };
 
@@ -2033,8 +2071,11 @@ const handleHeaderStatusChange = (value) => {
 
   const handleCloseBranchModal = (selectedBranch) => {
     if (selectedBranch) {
+      const clearBoq = isBoqPR && branchCode !== selectedBranch.branchCode;
+      if (clearBoq) updateTotals([]);
       updateState({
         branchCode: selectedBranch.branchCode,
+        ...(clearBoq ? { BOQ_ID: "", detailRows: [] } : {}),
         branchName: selectedBranch.branchName,
       });
     }
@@ -2276,8 +2317,8 @@ const renderPrDetailColumn = (columnKey, row, index) => {
     invType: () => <td key={columnKey} className="global-tran-td-ui" style={style}><select id={`invType-${index}`} className="w-full global-tran-td-inputclass-ui bg-white outline-none" value={row.invType || ""} onChange={(e) => handleDetailChange(index, "invType", e.target.value)} disabled={isFormDisabled || (row.itemCode?.length > 0) || isJobOrder} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); focusNextDetailCell("invType"); } }}><option value="" disabled>Select</option>{isJobOrder ? <option value="JO">JO</option> : <><option value="MS">MS</option><option value="RM">RM</option><option value="FG">FG</option>{canAddFAItem && <option value="FA">FA</option>}<option value="VE">VE</option></>}</select></td>,
     serviceCode: () => lookupCell("serviceCode", () => updateState({ showJobCodesModal: true, selectedRowIndex: index }), { hideIcon: isFormDisabled || row.prStatus !== "O" }),
     serviceName: () => modalTextCell("serviceName", "Scope of Work", "Enter scope of work..."),
-    itemCode: () => lookupCell("itemCode", () => handleAddItem(index, "PR" + row.invType), { hideIcon: isFormDisabled || Number(row.poQty || 0) !== 0 || row.prStatus !== "O" || row.invType === "" || row.invType == null }),
-    itemName: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("itemName", { disabled: isFormDisabled, className: "cursor-not-allowed" })}</td>,
+    itemCode: () => lookupCell("itemCode", () => handleAddItem(index, "PR" + row.invType), { hideIcon: isBoqPR || isFormDisabled || Number(row.poQty || 0) !== 0 || row.prStatus !== "O" || row.invType === "" || row.invType == null }),
+    itemName: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("itemName", { readOnly: isBoqPR, disabled: isFormDisabled, className: "cursor-not-allowed" })}</td>,
     itemSpecs: () => modalTextCell("itemSpecs", "Specification", `Enter specification for ${row.itemName || "this item"}...`),
     uomCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("uomCode", { readOnly: isFormDisabled || row.prStatus !== "O" || (parseFormattedNumber(row.poQty) || 0) > 0 || !isJobOrder })}</td>,
     qtyOnHand: () => <td key={columnKey} className="global-tran-td-ui text-right" style={style}>{textInput("qtyOnHand", { readOnly: true, tabIndex: -1, className: "text-right cursor-not-allowed" })}</td>,
@@ -2389,17 +2430,27 @@ const renderPrDetailColumn = (columnKey, row, index) => {
                 ? "global-tran-tab-text_active-ui"
                 : "global-tran-tab-text_inactive-ui"
             }`}
-            onClick={() => setActiveTab("basic")}
+            onClick={() => updateState({ activeTab: "basic" })}
           >
             Basic Information
           </button>
-          {/* Provision for Other Tabs */}
+          {isBoqPR && (
+            <button type="button"
+              className={`global-tran-tab-padding-ui ${activeTab === "boq" ? "global-tran-tab-text_active-ui" : "global-tran-tab-text_inactive-ui"}`}
+              onClick={() => updateState({ activeTab: "boq" })}>
+              Bill of Quantity
+            </button>
+          )}
         </div>
 
 
         
 
-          {/* PR Header Form Section */}
+          {/* The BOQ tab displays source information. Only the BOQ_ID is saved in PR_HD. */}
+          {isBoqPR && activeTab === "boq" ? (
+            <PR_BOQ key={branchCode} branchCode={branchCode} BOQ_ID={BOQ_ID} onSelected={handleBoqSelected}
+              disabled={Boolean(documentID) || isFormDisabled || isViewDocument} />
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 rounded-lg relative" id="pr_hd">
             <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 
@@ -2459,7 +2510,7 @@ const renderPrDetailColumn = (columnKey, row, index) => {
                   label="Tran Type"
                   type="select"
                   value={selectedPrTranType || ""}
-                  disabled={isFormDisabled || detailRows.length > 0}
+                  disabled={isFormDisabled || detailRows.length > 0 || Boolean(documentID && isBoqPR)}
                   onChange={(val) => handlePrTranTypeChange({ target: { value: val } })}
                   options={prTranTypes.map((t) => ({
                                 label: t.DROPDOWN_NAME,
@@ -2546,7 +2597,7 @@ const renderPrDetailColumn = (columnKey, row, index) => {
                   label="Ref Doc No1."
                   type="text"
                   value={refPrNo1 || ""}
-                  disabled={isFormDisabled}
+                  disabled={isFormDisabled || isBoqPR}
                   onChange={(val) => updateState({ refPrNo1: val })}
                   maxLength={useGetFieldLength(tblFieldArray, "refpr_no1")}
                 />
@@ -2601,8 +2652,7 @@ const renderPrDetailColumn = (columnKey, row, index) => {
               </div>
             </div>
           </div>
-
-          
+          )}
         </div>
 
         {/* =====================
@@ -2641,9 +2691,11 @@ const renderPrDetailColumn = (columnKey, row, index) => {
                       {!isFormDisabled && (
                         <td className="global-tran-td-ui text-center sticky right-0 bg-white dark:bg-black" style={transactionActionsCellStyle}>
                           <div className="flex items-center justify-center gap-1">
-                            <button type="button" className="global-tran-td-button-add-ui" onClick={() => handleAddBlankRow(originalIndex)}>
-                              <FontAwesomeIcon icon={faPlus} />
-                            </button>
+                            {!isBoqPR && (
+                              <button type="button" className="global-tran-td-button-add-ui" onClick={() => handleAddBlankRow(originalIndex)}>
+                                <FontAwesomeIcon icon={faPlus} />
+                              </button>
+                            )}
 
                             <button type="button" className="global-tran-td-button-delete-ui" onClick={() => handleDeleteRow(originalIndex)}>
                               <FontAwesomeIcon icon={faTrashAlt} />
@@ -2827,14 +2879,14 @@ const renderPrDetailColumn = (columnKey, row, index) => {
 
       )}
 
-      <button
+      {!isBoqPR && <button
         onClick={handleAddRowClick}
         disabled={isFormDisabled}
         className={`global-tran-tab-footer-button-add-ui ${isFormDisabled ? 'opacity-50 cursor-not-allowed' : ''}`}
       >
         <FontAwesomeIcon icon={faPlus} className="mr-2" />
         Add
-      </button>
+      </button>}
 
 
   
