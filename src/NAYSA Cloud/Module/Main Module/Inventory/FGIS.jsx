@@ -36,7 +36,7 @@ import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import ItemBrandMatrixLookupModal from "../../../Lookup/SearchItemBrandMatrix.jsx";
 
 // Configuration
-import { postRequest, fetchDataJson } from "../../../Configuration/BaseURL.jsx";
+import { postRequest, fetchDataJson, apiClient } from "../../../Configuration/BaseURL.jsx";
 import { useReset } from "../../../Components/ResetContext.jsx";
 
 import {
@@ -51,7 +51,6 @@ import {
   useTopRCRow,
   useTopForexRate,
   useTopCurrencyRow,
-  useTopHSOption,
   useTopDocControlRow,
   useTopDocDropDown,
 } from "@/NAYSA Cloud/Global/top1RefTable";
@@ -164,6 +163,8 @@ useEffect(() => {
 
     // Other Header Info (aligned to PR header fields)
     poTranTypes: [],
+    fgisTranTypes: [],
+    fgisCjoOption: "E",
     poTypes: [],
     selectedPoTranType: "",
     selectedPoType: "",
@@ -175,6 +176,12 @@ useEffect(() => {
     refPoNo1: "",
     refPrNo2: "",
     woNo: "",
+    cjoId: "",
+    cjoNo: "",
+    cjoCustCode: "",
+    cjoCustName: "",
+    cjoPlateNo: "",
+    isOpenReferenceCJO: false,
     bomCode: "",
     bomItemCode: "",
     bomItemName: "",
@@ -222,6 +229,8 @@ useEffect(() => {
     showRcModal: false,
     showSlModal: false,
     showWOLookup: false,
+    showCJOLookup: false,
+    cjoLookupRows: [],
     accountModalSource: null,
     // Modal flags
     warehouseLookupOpen: false,
@@ -313,6 +322,12 @@ useEffect(() => {
     refPoNo1,
     refPrNo2,
     woNo,
+    cjoId,
+    cjoNo,
+    cjoCustCode,
+    cjoCustName,
+    cjoPlateNo,
+    isOpenReferenceCJO,
     remarks,
     billtermCode,
     billtermName,
@@ -345,6 +360,8 @@ useEffect(() => {
     showRcModal,
     showSlModal,
     showWOLookup,
+    showCJOLookup,
+    cjoLookupRows,
     accountModalSource,
     brandLookupOpen,
 
@@ -387,6 +404,14 @@ useEffect(() => {
     isViewDocumentUrl ||
     ["Finalized", "Cancelled", "Closed"].includes(displayStatus);
   const isProductionTranType = String(state.tranType || "").trim().toUpperCase() === "PROD";
+  const isCJOTranType = String(state.tranType || "").trim().toUpperCase() === "CJO";
+  const isFgisCjoEnabled =
+    String(state.fgisCjoOption || "D").trim().toUpperCase() === "E";
+
+  const fgisTranTypeOptions = (state.fgisTranTypes || []).map((type) => ({
+    value: String(type?.DROPDOWN_CODE || "").trim(),
+    label: String(type?.DROPDOWN_NAME || type?.DROPDOWN_CODE || "").trim(),
+  }));
   const preferWipDrAccount = true;
   const isOpenDocumentStatus = (value) =>
     ["", "O", "Open"].includes(String(value ?? "").trim().toUpperCase());
@@ -464,13 +489,185 @@ useEffect(() => {
   }, [glCurrMode, glCurrDefault, currCode]);
 
 
+
+  // ==========================
+  // HEARTSTRONG - FGIS CJO OPTION
+  // Same pattern used by SVI
+  // ==========================
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadFgisCjoOption = async () => {
+      try {
+        const response = await apiClient.get("/getHSOption", { timeout: 3000 });
+
+        let raw =
+          response?.data?.data?.[0]?.result ??
+          response?.data?.data?.[0] ??
+          response?.data?.result ??
+          response?.data?.data ??
+          response?.data;
+
+        if (typeof raw === "string") {
+          try {
+            raw = JSON.parse(raw);
+          } catch {
+            raw = {};
+          }
+        }
+
+        if (Array.isArray(raw)) {
+          raw = raw[0] || {};
+        }
+
+        if (raw?.result !== undefined) {
+          let nested = raw.result;
+
+          if (typeof nested === "string") {
+            try {
+              nested = JSON.parse(nested);
+            } catch {
+              nested = {};
+            }
+          }
+
+          if (Array.isArray(nested)) {
+            nested = nested[0] || {};
+          }
+
+          if (nested && typeof nested === "object") {
+            raw = nested;
+          }
+        }
+
+        const optionValue = String(
+          raw?.FGIS_CJO ??
+          raw?.fgisCjo ??
+          raw?.fgis_cjo ??
+          "D"
+        )
+          .trim()
+          .toUpperCase();
+
+        if (isMounted) {
+          updateState({
+            fgisCjoOption: optionValue === "E" ? "E" : "D",
+          });
+        }
+
+        console.log("HS_OPTION FGIS_CJO:", optionValue, raw);
+      } catch (error) {
+        console.warn("Unable to load HS_OPTION.FGIS_CJO. Temporary fallback = E:", error);
+
+        if (isMounted) {
+          updateState({ fgisCjoOption: "E" });
+        }
+      }
+    };
+
+    loadFgisCjoOption();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+
+  // ==========================
+  // HEARTSTRONG - FGIS TRAN TYPES
+  // Source is HS_DROPDOWN, same pattern used by SVI
+  // ==========================
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadFGISTypes = async () => {
+      try {
+        const payload = {
+          json_data: {
+            dropdownColumn: "FGISTRAN_TYPE",
+            docCode: docType,
+          },
+        };
+
+        const response = await postRequest(
+          "getHSDropdown",
+          JSON.stringify(payload)
+        );
+
+        let raw =
+          response?.data?.[0]?.result ??
+          response?.data?.data?.[0]?.result ??
+          response?.data?.result ??
+          response?.data ??
+          [];
+
+        if (typeof raw === "string") {
+          try {
+            raw = JSON.parse(raw);
+          } catch {
+            raw = [];
+          }
+        }
+
+        const sourceTypes = Array.isArray(raw) ? raw : [];
+
+        const visibleTypes = isFgisCjoEnabled
+          ? sourceTypes
+          : sourceTypes.filter(
+              (type) =>
+                String(type?.DROPDOWN_CODE || "")
+                  .trim()
+                  .toUpperCase() !== "CJO"
+            );
+
+        if (!isMounted) return;
+
+        const cjoAvailable = visibleTypes.some(
+          (type) =>
+            String(type?.DROPDOWN_CODE || "")
+              .trim()
+              .toUpperCase() === "CJO"
+        );
+
+        updateState({
+          fgisTranTypes: visibleTypes,
+
+          ...(String(state.tranType || "").trim().toUpperCase() === "CJO" &&
+          !cjoAvailable &&
+          !state.documentID
+            ? {
+                tranType: "REG",
+                cjoId: "",
+                cjoNo: "",
+                isOpenReferenceCJO: false,
+              }
+            : {}),
+        });
+
+        console.log("FGIS Types:", visibleTypes);
+      } catch (error) {
+        console.error("Unable to load FGIS Types:", error);
+
+        if (isMounted) {
+          updateState({
+            fgisTranTypes: [],
+          });
+        }
+      }
+    };
+
+    loadFGISTypes();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [docType, isFgisCjoEnabled]);
+
   // ==========================
   // INITIAL LOAD / RESET
   // ==========================
 
   const handleReset = () => {
-    loadDocDropDown();
-    loadDocControl();
     loadCompanyData();
 
     const today = new Date().toISOString().split("T")[0];
@@ -490,6 +687,12 @@ useEffect(() => {
       refPoNo1: "",
       refPrNo2: "",
       woNo: "",
+      cjoId: "",
+      cjoNo: "",
+      cjoCustCode: "",
+      cjoCustName: "",
+      cjoPlateNo: "",
+      isOpenReferenceCJO: false,
       bomCode: "",
       bomItemCode: "",
       bomItemName: "",
@@ -523,6 +726,8 @@ useEffect(() => {
       showRcModal: false,
       showSlModal: false,
       showWOLookup: false,
+      showCJOLookup: false,
+      cjoLookupRows: [],
       showAllTranDocNo: false,
       accountModalSource: null,
       msLookupModalOpen: false,
@@ -572,39 +777,40 @@ useEffect(() => {
   };
 
   const handleTranTypeChange = (value) => {
-    const nextTranType = value || "REG";
+    const nextTranType = String(value || "REG").trim().toUpperCase();
+    const currentTranType = String(state.tranType || "REG").trim().toUpperCase();
 
-    if (nextTranType !== "PROD") {
-        updateState({
-            tranType: nextTranType,
-            woNo: "",
-            bomCode: "",
-            bomItemCode: "",
-            bomItemName: "",
-            bomUomCode: "",
-            isOpenReferenceWO: false,
-            showWOLookup: false,
+    if (nextTranType === currentTranType) return;
 
-            detailRows: state.isOpenReferenceWO
-                ? []
-                : state.detailRows,
-
-            detailRowsGL: state.isOpenReferenceWO
-                ? []
-                : state.detailRowsGL,
-        });
-
-        if (state.isOpenReferenceWO) {
-            updateTotalsDisplay(0);
-        }
-
-        return;
-    }
+    setWOLookupIssueItems([]);
+    setWOLookupInventoryRows([]);
+    setShowTypeDropdown(false);
 
     updateState({
-        tranType: nextTranType,
+      tranType: nextTranType,
+      woNo: "",
+      cjoId: "",
+      cjoNo: "",
+      cjoCustCode: "",
+      cjoCustName: "",
+      cjoPlateNo: "",
+      isOpenReferenceWO: false,
+      isOpenReferenceCJO: false,
+      showWOLookup: false,
+      showCJOLookup: false,
+      cjoLookupRows: [],
+      bomCode: "",
+      bomItemCode: "",
+      bomItemName: "",
+      bomUomCode: "",
+      detailRows: [],
+      detailRowsGL: [],
+      custCode: nextTranType === "CJO" ? "" : state.custCode,
+      custName: nextTranType === "CJO" ? "" : state.custName,
     });
-};
+
+    updateTotalsDisplay(0);
+  };
 
   const replicateFirstRowValueToBlankRows = async (
     rows,
@@ -729,18 +935,10 @@ useEffect(() => {
 
   const loadCompanyData = async () => {
     updateState({ isLoading: true });
-    try {
-      const [poTranDrop, poTypeDrop] = await Promise.all([
-        useTopDocDropDown(docType, "POTRAN_TYPE"),
-        useTopDocDropDown(docType, "PO_TYPE"),
-      ]);
 
-      if (poTranDrop) {
-        updateState({
-          poTranTypes: poTranDrop,
-          selectedPoTranType: poTranDrop[0]?.DROPDOWN_CODE ?? "",
-        });
-      }
+    try {
+      const poTypeDrop = await useTopDocDropDown(docType, "PO_TYPE");
+
       if (poTypeDrop) {
         updateState({
           poTypes: poTypeDrop,
@@ -748,27 +946,16 @@ useEffect(() => {
         });
       }
 
-      const hsOption = await useTopHSOption();
-      if (hsOption) {
-        updateState({
-          glCurrMode: hsOption.glCurrMode,
-          glCurrDefault: hsOption.glCurrDefault,
-          currCode: hsOption.glCurrDefault,
-          glCurrGlobal1: hsOption.glCurrGlobal1,
-          glCurrGlobal2: hsOption.glCurrGlobal2,
-          glCurrGlobal3: hsOption.glCurrGlobal3,
-        });
-
-        const curr = await useTopCurrencyRow(hsOption.glCurrDefault);
-        if (curr) {
-          updateState({
-            currName: curr.currName,
-            currRate: formatNumber(1, 6),
-          });
-        }
-      }
+      // Keep currency defaults from the already-loaded company context.
+      updateState({
+        glCurrMode: state.glCurrMode || "M",
+        glCurrDefault: companyInfo?.currCode || state.glCurrDefault || "PHP",
+        currCode: companyInfo?.currCode || state.currCode || "PHP",
+        currName: companyInfo?.currName || state.currName || "",
+        currRate: formatNumber(companyInfo?.currRate || 1, 6),
+      });
     } catch (err) {
-      console.error("Error fetching data:", err);
+      console.error("Error fetching FGIS company data:", err);
     } finally {
       updateState({ isLoading: false });
     }
@@ -802,12 +989,51 @@ useEffect(() => {
   };
 
   const loadDocDropDown = async () => {
-    const data = await useTopDocDropDown(docType, "POTRAN_TYPE");
-    if (data) {
+    try {
+      const payload = {
+        json_data: {
+          dropdownColumn: "FGISTRAN_TYPE",
+          docCode: docType,
+        },
+      };
+
+      const response = await postRequest(
+        "getHSDropdown",
+        JSON.stringify(payload)
+      );
+
+      let raw =
+        response?.data?.[0]?.result ??
+        response?.data?.data?.[0]?.result ??
+        response?.data?.result ??
+        response?.data ??
+        [];
+
+      if (typeof raw === "string") {
+        try {
+          raw = JSON.parse(raw);
+        } catch {
+          raw = [];
+        }
+      }
+
+      const sourceTypes = Array.isArray(raw) ? raw : [];
+
+      const visibleTypes = isFgisCjoEnabled
+        ? sourceTypes
+        : sourceTypes.filter(
+            (type) =>
+              String(type?.DROPDOWN_CODE || "")
+                .trim()
+                .toUpperCase() !== "CJO"
+          );
+
       updateState({
-        poTranTypes: data,
-        selectedPoTranType: data[0]?.DROPDOWN_CODE ?? "",
+        fgisTranTypes: visibleTypes,
       });
+    } catch (error) {
+      console.error("Unable to load FGIS Types:", error);
+      updateState({ fgisTranTypes: [] });
     }
   };
 
@@ -972,6 +1198,9 @@ useEffect(() => {
           uniqueKey: item.uniqueKey || item.unique_key || "",
           operation: item.operation || "S",
           oldValue: item.oldValue || item.old_value || "",
+          cjoId: getFirstValue(item.cjoId, item.cjo_id),
+          cjoLineNo: getFirstValue(item.cjoLineNo, item.cjo_line_no),
+          cjoRemainingQty: formatNumber(getFirstValue(item.cjoRemainingQty, item.cjo_remaining_qty, 0), 6),
         };
       });
 
@@ -1073,11 +1302,19 @@ useEffect(() => {
         refPrNo2: getFirstValue(data.refDocNo2, data.refNo2),
         tranType: getFirstValue(data.tranType, data.tran_type, data.TRANTYPE, data.TRAN_TYPE, "REG"),
         woNo: getFirstValue(data.woNo, data.wo_no, data.WO_NO),
+        cjoId: getFirstValue(data.cjoId, data.cjo_id, data.CJO_ID),
+        cjoNo: getFirstValue(data.cjoNo, data.cjo_no, data.CJO_NO),
+        cjoCustCode: getFirstValue(data.cjoCustCode, data.custCode, data.cust_code),
+        cjoCustName: getFirstValue(data.cjoCustName, data.custName, data.cust_name),
+        cjoPlateNo: getFirstValue(data.cjoPlateNo, data.plateNo, data.plate_no),
         bomCode: getFirstValue(data.bomCode, data.bom_code, data.BOM_CODE),
         bomItemCode: getFirstValue(data.bomItemCode, data.bom_item_code, data.itemCode, data.item_code, data.ITEM_CODE),
         bomItemName: getFirstValue(data.bomItemName, data.bom_item_name, data.itemName, data.itemDesc, data.item_name, data.ITEM_NAME),
         bomUomCode: getFirstValue(data.bomUomCode, data.bom_uom_code, data.uomCode, data.uom_code, data.UOM_CODE),
         isOpenReferenceWO: Boolean(getFirstValue(data.woNo, data.wo_no, data.WO_NO)),
+        isOpenReferenceCJO: Boolean(getFirstValue(data.cjoId, data.cjo_id, data.CJO_ID)),
+        custCode: getFirstValue(data.cjoCustCode, data.custCode, data.cust_code, state.custCode),
+        custName: getFirstValue(data.cjoCustName, data.custName, data.cust_name, state.custName),
         remarks: data.remarks || "",
         WHcode: retrievedWhCode || "",
         WHname: retrievedWhName || retrievedWhCode || "",
@@ -1655,7 +1892,7 @@ useEffect(() => {
   const canAddFromWorkOrder = state.tranType === "PROD" && detailRows.length === 0;
 
   const handleAddRowClick = () => {
-    if (isFormDisabled || state.isOpenReferenceWO) return;
+    if (isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO) return;
 
     // Block if RC or Requesting Dept is blank
     if (!rcCode || !reqRcCode) {
@@ -1666,6 +1903,11 @@ useEffect(() => {
         timer: 2500,
         showConfirmButton: false,
       });
+      return;
+    }
+
+    if (isCJOTranType) {
+      void handleOpenCJOLookup();
       return;
     }
 
@@ -1926,13 +2168,33 @@ useEffect(() => {
     parseFormattedNumber(row?.qtyOnHand ?? row?.qtyHand ?? 0) || 0;
 
   const validateDetailQuantities = (rows) => {
-    const invalidRowIndex = (rows || []).findIndex((row) => {
+    const sourceRows = rows || [];
+
+    const cjoInvalidIndex = sourceRows.findIndex((row) => {
+      if (!row?.cjoId) return false;
+      const quantity = parseFormattedNumber(row?.quantity ?? row?.qtyNeeded ?? 0) || 0;
+      const remaining = parseFormattedNumber(row?.cjoRemainingQty ?? 0) || 0;
+      return quantity > remaining;
+    });
+
+    if (cjoInvalidIndex >= 0) {
+      const invalidRow = sourceRows[cjoInvalidIndex];
+      const quantity = parseFormattedNumber(invalidRow?.quantity ?? 0) || 0;
+      const remaining = parseFormattedNumber(invalidRow?.cjoRemainingQty ?? 0) || 0;
+      useSwalErrorAlert(
+        "Exceeds CJO Remaining Qty",
+        `Line ${cjoInvalidIndex + 1}: Quantity (${formatNumber(quantity, 6)}) exceeds CJO Remaining Qty (${formatNumber(remaining, 6)}).`,
+      );
+      return false;
+    }
+
+    const invalidRowIndex = sourceRows.findIndex((row) => {
       const quantity = parseFormattedNumber(row?.quantity ?? row?.qtyNeeded ?? 0) || 0;
       return quantity > getAvailableQty(row);
     });
 
     if (invalidRowIndex >= 0) {
-      const invalidRow = rows[invalidRowIndex];
+      const invalidRow = sourceRows[invalidRowIndex];
       const quantity = parseFormattedNumber(invalidRow?.quantity ?? invalidRow?.qtyNeeded ?? 0) || 0;
       const availableQty = getAvailableQty(invalidRow);
 
@@ -2129,6 +2391,8 @@ useEffect(() => {
         reqRcName: reqRcName || "",
 
         woNo: woNo || "",
+        cjoId: state.cjoId || "",
+        cjoNo: state.cjoNo || "",
         tranType: tranType || "REG",
         bomCode: bomCode || "",
         bomItemCode: bomItemCode || "",
@@ -2214,6 +2478,9 @@ useEffect(() => {
             sourceWOIssueIdentity: row.sourceWOIssueIdentity || "",
             sourceWOIssueItemCode: row.sourceWOIssueItemCode || row.itemCode || "",
             sourceWOIssueQty: parseFormattedNumber(row.sourceWOIssueQty || row.quantity || 0) || 0,
+            cjoId: row.cjoId || state.cjoId || "",
+            cjoLineNo: row.cjoLineNo || "",
+            cjoRemainingQty: parseFormattedNumber(row.cjoRemainingQty || 0) || 0,
             uniqueKey: row.uniqueKey || row.sourceWOIssueIdentity || woLineGroupId || "",
             woIssueItems: row.woIssueItems || [],
             pickingAllocations: row.pickingAllocations || [],
@@ -2833,6 +3100,175 @@ useEffect(() => {
       uniqueKey: getFirstValue(row.uniqueKey, row.unique_key),
       operation: row.operation || "S",
     };
+  };
+
+  const cjoLookupColumns = useMemo(() => [
+    { key: "cjoNo", label: "CJO No.", hidden: false, renderType: "text", roundingOff: 0 },
+    { key: "cjoDate", label: "CJO Date", hidden: false, renderType: "date", roundingOff: 0 },
+    { key: "custCode", label: "Customer Code", hidden: false, renderType: "text", roundingOff: 0 },
+    { key: "custName", label: "Customer Name", hidden: false, renderType: "text", roundingOff: 0 },
+    { key: "plateNo", label: "Plate No.", hidden: false, renderType: "text", roundingOff: 0 },
+    { key: "partCount", label: "FG Parts", hidden: false, renderType: "number", roundingOff: 0 },
+    { key: "remainingQty", label: "Remaining Qty", hidden: false, renderType: "number", roundingOff: 6 },
+  ], []);
+
+  const parseCJOReference = (response) => {
+    const parsed = parseWOGetResponse(response);
+    return {
+      header: parsed?.header || {},
+      details: Array.isArray(parsed?.details) ? parsed.details : [],
+    };
+  };
+
+  const handleOpenCJOLookup = async () => {
+    if (isFormDisabled || state.isOpenReferenceCJO) return;
+
+    if (!state.branchCode) {
+      Swal.fire({ icon: "info", title: "Branch Required", text: "Please select a branch first." });
+      return;
+    }
+
+    if (!state.WHcode || !state.locCode) {
+      Swal.fire({
+        icon: "info",
+        title: "Warehouse / Location Required",
+        text: "Please select Warehouse and Location before selecting a CJO.",
+      });
+      return;
+    }
+
+    updateState({ isLoading: true });
+    try {
+      const response = await postRequest("getFGISCJO", {
+        branchCode: state.branchCode,
+        whouseCode: state.WHcode,
+        locCode: state.locCode,
+      });
+      const rows = parseLookupResultRows(response).map((row) => ({
+        ...row,
+        groupId: getFirstValue(row.groupId, row.cjoId, row.CJO_ID, row.cjoNo),
+      }));
+
+      updateState({
+        cjoLookupRows: rows,
+        showCJOLookup: true,
+      });
+    } catch (error) {
+      console.error("FGIS CJO lookup error:", error);
+      Swal.fire({ icon: "error", title: "CJO Lookup Failed", text: getApiErrorMessage(error) });
+    } finally {
+      updateState({ isLoading: false });
+    }
+  };
+
+  const handleCloseCJOLookup = async (selection) => {
+    updateState({ showCJOLookup: false });
+    const selected = selection?.records?.[0] || (Array.isArray(selection) ? selection[0] : selection);
+    if (!selected) return;
+
+    updateState({ isLoading: true });
+    try {
+      const response = await postRequest("getFGISCJODetail", {
+        branchCode: state.branchCode,
+        cjoId: getFirstValue(selected.cjoId, selected.CJO_ID, selected.groupId),
+        cjoNo: getFirstValue(selected.cjoNo, selected.CJO_NO),
+        whouseCode: state.WHcode,
+        locCode: state.locCode,
+        rcCode: state.rcCode,
+      });
+
+      const reference = parseCJOReference(response);
+      const cjoHeader = reference.header || {};
+      const sourceDetails = reference.details || [];
+
+      if (!sourceDetails.length) {
+        Swal.fire({
+          icon: "info",
+          title: "No Remaining FG Parts",
+          text: "This CJO has no FG PART lines available for issuance.",
+        });
+        return;
+      }
+
+      const rows = await Promise.all(sourceDetails.map(async (part, index) => {
+        const remainingQty = parseFormattedNumber(
+          getFirstValue(part.remainingQty, part.cjoRemainingQty, part.REMAINING_QTY, 0)
+        ) || 0;
+
+        const inventoryRow = await fetchInventoryLookupRowForItem({
+          ...part,
+          itemCode: getFirstValue(part.itemCode, part.itemNo, part.ITEM_CODE, part.ITEM_NO),
+          invType: "FG",
+          whouseCode: state.WHcode,
+          locCode: state.locCode,
+        });
+
+        const stockQty = parseFormattedNumber(
+          getFirstValue(inventoryRow.qtyHand, inventoryRow.qtyOnHand, inventoryRow.QTY_HAND, inventoryRow.QTY_ON_HAND, 0)
+        ) || 0;
+        const issueQty = Math.min(remainingQty, stockQty);
+        const inventoryUnitCost =
+          parseFormattedNumber(getFirstValue(inventoryRow.unitCost, inventoryRow.UNIT_COST, 0)) || 0;
+        const cjoUnitCost =
+          parseFormattedNumber(getFirstValue(part.unitCost, part.unit_cost, part.UNIT_COST, 0)) || 0;
+        const unitCost = inventoryUnitCost > 0 ? inventoryUnitCost : cjoUnitCost;
+
+        const baseRow = {
+          ...part,
+          ...inventoryRow,
+          lnNo: index + 1,
+          itemCode: getFirstValue(part.itemCode, part.itemNo, part.ITEM_CODE, part.ITEM_NO),
+          itemName: getFirstValue(part.itemName, part.itemDesc, part.ITEM_NAME, part.ITEM_DESC),
+          categCode: getFirstValue(part.categCode, inventoryRow.categCode, inventoryRow.CATEG_CODE),
+          uomCode: getFirstValue(part.uomCode, part.UOM_CODE, inventoryRow.uomCode),
+          quantity: formatNumber(issueQty, 6),
+          unitCost: formatNumber(unitCost, 6),
+          amount: formatNumber(issueQty * unitCost, 2),
+          itemAmount: formatNumber(issueQty * unitCost, 2),
+          qtyHand: formatNumber(stockQty, 6),
+          qtyOnHand: formatNumber(stockQty, 6),
+          whouseCode: getFirstValue(inventoryRow.whouseCode, inventoryRow.whCode, state.WHcode),
+          locCode: getFirstValue(inventoryRow.locCode, state.locCode),
+          rcCode: state.rcCode || "",
+          cjoId: getFirstValue(part.cjoId, cjoHeader.cjoId, selected.cjoId),
+          cjoLineNo: getFirstValue(part.cjoLineNo, part.lnNo, part.lineNo),
+          cjoRemainingQty: formatNumber(remainingQty, 6),
+          groupId: `CJO_LINE:${getFirstValue(part.cjoLineNo, part.lnNo, part.lineNo, index + 1)}`,
+          operation: "S",
+        };
+
+        return await enrichInventoryDetailRow(baseRow);
+      }));
+
+      const usableRows = rows.filter((row) =>
+        (parseFormattedNumber(row.cjoRemainingQty || 0) || 0) > 0
+      );
+
+      const totalQty = usableRows.reduce(
+        (sum, row) => sum + (parseFormattedNumber(row.quantity || 0) || 0),
+        0,
+      );
+
+      updateTotalsDisplay(totalQty);
+      updateState({
+        cjoId: getFirstValue(cjoHeader.cjoId, selected.cjoId, selected.groupId),
+        cjoNo: getFirstValue(cjoHeader.cjoNo, selected.cjoNo),
+        cjoCustCode: getFirstValue(cjoHeader.custCode, selected.custCode),
+        cjoCustName: getFirstValue(cjoHeader.custName, selected.custName),
+        cjoPlateNo: getFirstValue(cjoHeader.plateNo, selected.plateNo),
+        custCode: getFirstValue(cjoHeader.custCode, selected.custCode),
+        custName: getFirstValue(cjoHeader.custName, selected.custName),
+        isOpenReferenceCJO: true,
+        detailRows: usableRows,
+        detailRowsGL: [],
+        cjoLookupRows: [],
+      });
+    } catch (error) {
+      console.error("FGIS CJO load error:", error);
+      Swal.fire({ icon: "error", title: "CJO Load Failed", text: getApiErrorMessage(error) });
+    } finally {
+      updateState({ isLoading: false });
+    }
   };
 
   const normalizeFGWOLookupIssueRows = (rows = []) =>
@@ -3477,6 +3913,10 @@ useEffect(() => {
 
   const fgisDetailColumnDefs = useMemo(() => [
     { key: "ln", label: "LN", width: 56 },
+    ...(isCJOTranType ? [
+      { key: "cjoLineNo", label: "CJO Line", width: 90 },
+      { key: "cjoRemainingQty", label: "CJO Remaining", width: 130 },
+    ] : []),
     { key: "itemCode", label: "Item Code", width: 130 },
     { key: "itemName", label: "Item Description", width: 300 },
     { key: "brandCode", label: "Brand", width: 150 },
@@ -3495,7 +3935,7 @@ useEffect(() => {
     { key: "qtyOnHand", label: "Qty on Hand", width: 130 },
     // { key: "mrsNo", label: "MRS No.", width: 130 },
     // { key: "mrsQty", label: "MRS Qty", width: 130 },
-  ], []);
+  ], [isCJOTranType]);
 
   const {
     getColumnStyle: getFGISDetailColumnStyle,
@@ -3778,7 +4218,9 @@ useEffect(() => {
 
     const detailColumnRenderers = {
       ln: () => <td key={columnKey} className="global-tran-td-ui text-center" style={style}>{index + 1}</td>,
-      itemCode: () => lookupCell("itemCode", row.itemCode || "", () => handleOpenFGLookup()),
+      cjoLineNo: () => <td key={columnKey} className="global-tran-td-ui text-center" style={style}>{textInput("cjoLineNo", { readOnly: true })}</td>,
+      cjoRemainingQty: () => <td key={columnKey} className="global-tran-td-ui text-right" style={style}>{numericInput("cjoRemainingQty", { readOnly: true })}</td>,
+      itemCode: () => lookupCell("itemCode", row.itemCode || "", () => handleOpenFGLookup(), { disabled: !!row.cjoId }),
       itemName: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("itemName", { readOnly: true })}</td>,
       brandCode: () => lookupCell("brandCode", row.brandCode || "", () => {
         if (!row.itemCode) {
@@ -4078,12 +4520,20 @@ useEffect(() => {
                     type="select"
                     required
                     value={state.tranType || "REG"}
-                    disabled={isFormDisabled || state.isOpenReferenceWO}
-                    options={[
-                      { value: "REG", label: "Regular" },
-                      { value: "PROD", label: "Production" },
-                    ]}
+                    disabled={isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO}
+                    options={fgisTranTypeOptions}
                     onChange={handleTranTypeChange}
+                  />
+                ) : state.tranType === "CJO" ? (
+                  <FieldRenderer
+                    id="cjoNo"
+                    label="CJO No."
+                    type="lookup"
+                    value={state.cjoNo || ""}
+                    readOnly
+                    disabled={isFormDisabled || state.isOpenReferenceCJO}
+                    lookupDisabled={isFormDisabled || state.isOpenReferenceCJO}
+                    onLookup={handleOpenCJOLookup}
                   />
                 ) : (
                   <FieldRenderer
@@ -4107,11 +4557,8 @@ useEffect(() => {
                     type="select"
                     required
                     value={state.tranType || "REG"}
-                    disabled={isFormDisabled || state.isOpenReferenceWO}
-                    options={[
-                      { value: "REG", label: "Regular" },
-                      { value: "PROD", label: "Production" },
-                    ]}
+                    disabled={isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO}
+                    options={fgisTranTypeOptions}
                     onChange={handleTranTypeChange}
                   />
                 )}
@@ -4315,9 +4762,9 @@ useEffect(() => {
                       type="lookup"
                       value={state.custCode || ""}
                       readOnly
-                      disabled={isFormDisabled}
-                      lookupDisabled={isFormDisabled}
-                      onLookup={() => !isFormDisabled && updateState({ custModalOpen: true })}
+                      disabled={isFormDisabled || isCJOTranType}
+                      lookupDisabled={isFormDisabled || isCJOTranType}
+                      onLookup={() => !isFormDisabled && !isCJOTranType && updateState({ custModalOpen: true })}
                     />
 
                     <FieldRenderer
@@ -4325,9 +4772,20 @@ useEffect(() => {
                       label="Customer Name"
                       type="text"
                       value={state.custName || ""}
-                      disabled={isFormDisabled}
+                      disabled={isFormDisabled || isCJOTranType}
                       onChange={(val) => updateState({ custName: val })}
                     />
+
+                    {isCJOTranType && (
+                      <FieldRenderer
+                        id="cjoPlateNo"
+                        label="Plate No."
+                        type="text"
+                        value={state.cjoPlateNo || ""}
+                        readOnly
+                        disabled
+                      />
+                    )}
                   </>
                 )}
               </div>
@@ -4398,12 +4856,12 @@ useEffect(() => {
                           style={transactionActionsCellStyle}
                         >
                           <div className="flex items-center justify-center gap-1">
-                            {!state.isOpenReferenceWO && (
+                            {!state.isOpenReferenceWO && !state.isOpenReferenceCJO && (
                               <button
                                 type="button"
                                 className="global-tran-td-button-add-ui"
                                 onClick={() => handleAddBlankRow(originalIndex)}
-                                disabled={state.isOpenReferenceWO}
+                                disabled={state.isOpenReferenceWO || state.isOpenReferenceCJO}
                               >
                                 <FontAwesomeIcon icon={faPlus} />
                               </button>
@@ -4495,13 +4953,13 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={handleAddRowClick}
-                  disabled={isFormDisabled || state.isOpenReferenceWO || !rcCode || !reqRcCode}
+                  disabled={isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO || !rcCode || !reqRcCode}
                   className={`global-tran-tab-footer-button-add-ui ${
-                    isFormDisabled || state.isOpenReferenceWO || !rcCode || !reqRcCode
+                    isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO || !rcCode || !reqRcCode
                       ? "opacity-50 cursor-not-allowed"
                       : ""
                   }`}
-                  style={{ visibility: (isFormDisabled || state.isOpenReferenceWO) ? "hidden" : "visible" }}
+                  style={{ visibility: (isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO) ? "hidden" : "visible" }}
                 >
                   <FontAwesomeIcon icon={faPlus} className="mr-2" />
                   Add
@@ -4735,6 +5193,21 @@ useEffect(() => {
           onResponse={{ documentNo }}
           onSelected={handleTranDocNoSelection}
           onClose={() => updateState({ showAllTranDocNo: false })}
+        />
+      )}
+
+      {showCJOLookup && (
+        <GlobalLookupModalv1
+          isOpen={showCJOLookup}
+          data={cjoLookupRows}
+          endpoint={cjoLookupColumns}
+          btnCaption="Select CJO"
+          title="Open Vehicle Job Orders"
+          onClose={handleCloseCJOLookup}
+          onCancel={() => updateState({ showCJOLookup: false, cjoLookupRows: [] })}
+          singleSelect
+          preferenceKey="FGIS_CJO_Lookup"
+          exportFileName="FGIS CJO Lookup"
         />
       )}
 
