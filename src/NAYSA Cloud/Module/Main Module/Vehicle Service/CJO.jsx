@@ -137,6 +137,7 @@ const createDetailRow = (overrides = {}) => ({
   bbDate: "",
   qstatCode: "",
   uniqueKey: "",
+  stockLayerLocked: false,
   ...overrides,
 });
 
@@ -556,8 +557,29 @@ const CJO = () => {
     (index, field, value, recalculate = false) => {
       updateState((prev) => {
         const rows = [...prev.detailRows];
+        const currentRow = rows[index] || createDetailRow();
+
+        const lockedStockLayerFields = [
+          "unitCost",
+          "whouseCode",
+          "whouseName",
+          "locCode",
+          "locName",
+          "lotNo",
+          "bbDate",
+          "qstatCode",
+          "uniqueKey",
+        ];
+
+        if (
+          currentRow.stockLayerLocked &&
+          lockedStockLayerFields.includes(field)
+        ) {
+          return {};
+        }
+
         let row = {
-          ...(rows[index] || createDetailRow()),
+          ...currentRow,
           [field]: value,
         };
 
@@ -574,6 +596,16 @@ const CJO = () => {
           row.uomCode = "";
           row.partClassCode = "";
           row.unitCost = formatNumber(0, 6);
+          row.qtyOnHand = formatNumber(0, 6);
+          row.whouseCode = "";
+          row.whouseName = "";
+          row.locCode = "";
+          row.locName = "";
+          row.lotNo = "";
+          row.bbDate = "";
+          row.qstatCode = "";
+          row.uniqueKey = "";
+          row.stockLayerLocked = false;
           row.sviNo = "";
           row.sviStatus = "";
           row.sviCancelled = "";
@@ -1143,6 +1175,7 @@ const CJO = () => {
           row.unique_key ??
           row.UNIQUE_KEY ??
           "",
+        stockLayerLocked: true,
         invType: "FG",
       });
     };
@@ -1288,6 +1321,26 @@ const CJO = () => {
               bbDate: row.bbDate ?? row.bb_date ?? "",
               qstatCode: row.qstatCode ?? row.qstat_code ?? "",
               uniqueKey: row.uniqueKey ?? row.stockUniqueKey ?? row.stock_unique_key ?? "",
+              stockLayerLocked:
+                String(row.joType || "").trim().toUpperCase() === "PART" &&
+                Boolean(
+                  String(
+                    row.uniqueKey ??
+                    row.stockUniqueKey ??
+                    row.stock_unique_key ??
+                    row.whouseCode ??
+                    row.whouse_code ??
+                    row.locCode ??
+                    row.loc_code ??
+                    row.lotNo ??
+                    row.lot_no ??
+                    row.bbDate ??
+                    row.bb_date ??
+                    row.qstatCode ??
+                    row.qstat_code ??
+                    ""
+                  ).trim()
+                ),
               totCost: formatNumber(row.totCost || 0, 2),
               netProfit: formatNumber(row.netProfit || 0, 2),
             }))
@@ -1884,7 +1937,16 @@ const CJO = () => {
                           type="date"
                           className="w-full global-tran-td-inputclass-ui text-center"
                           value={String(row.bbDate || "").slice(0, 10)}
-                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
+                          readOnly={
+                            isFormDisabled ||
+                            isCJODetailRowLocked(row) ||
+                            row.stockLayerLocked
+                          }
+                          disabled={
+                            isFormDisabled ||
+                            isCJODetailRowLocked(row) ||
+                            row.stockLayerLocked
+                          }
                           onChange={(e) =>
                             updateDetailRow(index, "bbDate", e.target.value, false)
                           }
@@ -1948,7 +2010,15 @@ const CJO = () => {
 
                   {showCostColumns && (
                     <>
-                      <td className="global-tran-td-ui">{amountInput(row, index, "unitCost", 6)}</td>
+                      <td className="global-tran-td-ui">
+                        {amountInput(
+                          row,
+                          index,
+                          "unitCost",
+                          6,
+                          Boolean(row.stockLayerLocked)
+                        )}
+                      </td>
                       <td className="global-tran-td-ui">{amountInput(row, index, "totCost", 2, true)}</td>
                       {showProfitColumn && (
                         <td className="global-tran-td-ui">{amountInput(row, index, "netProfit", 2, true)}</td>

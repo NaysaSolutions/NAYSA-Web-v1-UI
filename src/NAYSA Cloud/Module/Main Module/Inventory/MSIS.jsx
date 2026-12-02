@@ -1637,6 +1637,15 @@ useEffect(() => {
     const updatedRows = [...(detailRowsRef.current || detailRows || [])];
     const row = { ...updatedRows[index] };
 
+    // Unit Cost comes from the retrieved inventory/item record.
+    // Once an item is loaded, users must not manually change the cost.
+    if (
+      field === "unitCost" &&
+      String(row.itemCode || "").trim() !== ""
+    ) {
+      return;
+    }
+
     // sanitize numeric
     const isNumeric = [
       "qtyOnHand",
@@ -2572,7 +2581,14 @@ const itemAmountValue = parsedItemAmount || Number((quantityValue * unitCostValu
       itemName: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("itemName", { readOnly: true })}</td>,
       uomCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("uomCode", { readOnly: true })}</td>,
       quantity: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{numericInput("quantity", { value: row.quantity ?? row.qtyNeeded ?? "0.000000" })}</td>,
-      unitCost: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{numericInput("unitCost", { value: row.unitCost ?? "0.000000" })}</td>,
+      unitCost: () => (
+        <td key={columnKey} className="global-tran-td-ui" style={style}>
+          {numericInput("unitCost", {
+            value: row.unitCost ?? "0.000000",
+            readOnly: rowLocked || Boolean(String(row.itemCode || "").trim()),
+          })}
+        </td>
+      ),
       amount: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{numericInput("amount", { readOnly: true, value: row.amount ?? "0.00" })}</td>,
       lotNo: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("lotNo", { readOnly: rowLocked })}</td>,
       bbDate: () => <td key={columnKey} className="global-tran-td-ui" style={style}><input type="date" id={`bbDate-${index}`} className="w-full global-tran-td-inputclass-ui text-center" value={row.bbDate || ""} readOnly={rowLocked} disabled={rowLocked} onChange={(e) => handleDetailChange(index, "bbDate", e.target.value)} onKeyDown={(e) => handleGridKeyDown(e, "bbDate", { readOnly: rowLocked })} /></td>,

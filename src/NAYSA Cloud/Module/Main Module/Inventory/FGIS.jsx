@@ -2270,6 +2270,25 @@ useEffect(() => {
     const updatedRows = [...detailRows];
     const row = { ...updatedRows[index] };
 
+    // Stock-layer values come from the selected inventory balance row.
+    // Once an item is retrieved, these fields must not be manually changed.
+    const stockLayerLockedFields = [
+      "unitCost",
+      "whouseCode",
+      "locCode",
+      "lotNo",
+      "bbDate",
+      "itemStat",
+      "qstatCode",
+    ];
+
+    if (
+      stockLayerLockedFields.includes(field) &&
+      String(row.itemCode || "").trim() !== ""
+    ) {
+      return;
+    }
+
     // sanitize numeric
     const isNumeric = [
       "qtyOnHand",
@@ -4301,11 +4320,52 @@ useEffect(() => {
       }),
       uomCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("uomCode", { readOnly: true })}</td>,
       quantity: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{numericInput("quantity", { value: row.quantity ?? row.qtyNeeded ?? "0.000000" })}</td>,
-      unitCost: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{numericInput("unitCost", { value: row.unitCost ?? "0.000000" })}</td>,
+      unitCost: () => (
+        <td key={columnKey} className="global-tran-td-ui" style={style}>
+          {numericInput("unitCost", {
+            value: row.unitCost ?? "0.000000",
+            readOnly: rowLocked || Boolean(String(row.itemCode || "").trim()),
+          })}
+        </td>
+      ),
       amount: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{numericInput("amount", { readOnly: true, value: row.amount ?? "0.00" })}</td>,
-      lotNo: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("lotNo", { readOnly: rowLocked })}</td>,
-      bbDate: () => <td key={columnKey} className="global-tran-td-ui" style={style}><input type="date" id={`bbDate-${index}`} className="w-full global-tran-td-inputclass-ui text-center" value={row.bbDate || ""} readOnly={rowLocked} disabled={rowLocked} onChange={(e) => handleDetailChange(index, "bbDate", e.target.value)} onKeyDown={(e) => handleGridKeyDown(e, "bbDate", { readOnly: rowLocked })} /></td>,
-      itemStat: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("itemStat", { readOnly: rowLocked })}</td>,
+      lotNo: () => (
+        <td key={columnKey} className="global-tran-td-ui" style={style}>
+          {textInput("lotNo", {
+            readOnly: rowLocked || Boolean(String(row.itemCode || "").trim()),
+          })}
+        </td>
+      ),
+      bbDate: () => {
+        const stockLayerReadOnly =
+          rowLocked || Boolean(String(row.itemCode || "").trim());
+
+        return (
+          <td key={columnKey} className="global-tran-td-ui" style={style}>
+            <input
+              type="date"
+              id={`bbDate-${index}`}
+              className="w-full global-tran-td-inputclass-ui text-center"
+              value={row.bbDate || ""}
+              readOnly={stockLayerReadOnly}
+              disabled={rowLocked}
+              onChange={(e) => handleDetailChange(index, "bbDate", e.target.value)}
+              onKeyDown={(e) =>
+                handleGridKeyDown(e, "bbDate", {
+                  readOnly: stockLayerReadOnly,
+                })
+              }
+            />
+          </td>
+        );
+      },
+      itemStat: () => (
+        <td key={columnKey} className="global-tran-td-ui" style={style}>
+          {textInput("itemStat", {
+            readOnly: rowLocked || Boolean(String(row.itemCode || "").trim()),
+          })}
+        </td>
+      ),
       whouseCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("whouseCode", { readOnly: true, value: getFirstValue(row.whouseName, row.whName, row.whouseCode) })}</td>,
       locCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("locCode", { readOnly: true, value: getFirstValue(row.locName, row.locCode) })}</td>,
       drAcctCode: () => lookupCell("drAcctCode", row.drAcctCode || "", () => updateState({ selectedRowIndex: index, showAccountModal: true, accountModalSource: "drAcct" })),
