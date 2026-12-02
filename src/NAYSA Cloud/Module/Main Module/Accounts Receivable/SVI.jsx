@@ -24,12 +24,13 @@ import DocumentSignatories from "../../../Lookup/SearchSignatory.jsx";
 import PostSVI from "../../../Module/Main Module/Accounts Receivable/PostSVI.jsx";
 import AllTranHistory from "../../../Lookup/SearchGlobalTranHistory.jsx";
 import AllTranDocNo from "../../../Lookup/SearchDocNo.jsx";
+import SearchCJOOpen from "../../../Lookup/SearchCJOOpen.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import { usePagePermission } from "@/NAYSA Cloud/Global/usePagePermission.js";
 import PermissionBadge from "@/NAYSA Cloud/Global/PermissionBadge.jsx";
 
 // Configuration
-import { postRequest} from '../../../Configuration/BaseURL.jsx'
+import { postRequest, apiClient } from '../../../Configuration/BaseURL.jsx'
 import { useReset } from "../../../Components/ResetContext";
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import {
@@ -142,6 +143,10 @@ const normalizeGeneratedGlRows = (rows, fallbackDate = "") => {
 
 const SVI = () => {
 
+  // HS_OPTION.SVI_CJO is loaded directly from /getHSOption.
+  // E = Enabled, D = Disabled
+  const [sviCjoOption, setSviCjoOption] = useState("D");
+
   // View Document Const
   const loadedFromUrlRef = useRef(false);
   const detailRowsRef = useRef([]);
@@ -165,10 +170,15 @@ const SVI = () => {
   const [focusedCell, setFocusedCell] = useState(null); // { index: number, field: string }
   const [glDateInputVersion, setGlDateInputVersion] = useState(0);
   const docType = docTypes.SVI; 
-  const hsDoc = getAllTopHSDocRow(docType);
+  const hsDoc = refsLoaded
+    ? getAllTopHSDocRow(docType)
+    : null;
+
   const pdfLink = docTypePDFGuide[docType];
   const videoLink = docTypeVideoGuide[docType];
-  const documentTitle = hsDoc.docName + ' Transaction';
+
+  const documentTitle =
+    `${hsDoc?.docName || 'Service Invoice'} Transaction`;
 
   useEffect(() => {
     document.title = documentTitle;
@@ -262,6 +272,8 @@ const SVI = () => {
     billtermCode: "",
     billtermName: "",
     selectedSVIType : "REG",
+    cjoId: "",
+    cjoNo: "",
     userCode: currentUserRow?.userCode||"", 
 
     //Detail 1-2
@@ -295,6 +307,7 @@ const SVI = () => {
     branchModalOpen:false,
     custModalOpen:false,
     billtermModalOpen:false,
+    cjoModalOpen:false,
     showCancelModal:false,
     showAttachModal:false,
     showSignatoryModal:false,
@@ -364,6 +377,8 @@ const SVI = () => {
   billtermCode,
   billtermName,
   selectedSVIType,
+  cjoId,
+  cjoNo,
 
 
   // Transaction details
@@ -395,6 +410,7 @@ const SVI = () => {
   branchModalOpen,
   custModalOpen,
   billtermModalOpen,
+  cjoModalOpen,
   showCancelModal,
   showAttachModal,
   showSignatoryModal,
@@ -429,6 +445,11 @@ const SVI = () => {
   isViewDocumentUrl ||
   ["POSTED", "FINALIZED", "CANCELLED", "CLOSED"].includes(normalizedStatus);
   const isCwvatEnabled = String(companyInfo?.oeCWVat || "").toUpperCase() === "E";
+  const isSviCjoEnabled =
+    String(sviCjoOption || "D").trim().toUpperCase() === "E";
+
+  const isVehicleJobOrderType =
+    String(selectedSVIType || "").trim().toUpperCase() === "CJO";
 
   const sviDetailColumnDefs = [
     { key: "ln", label: "LN", width: 56 },
@@ -713,18 +734,369 @@ useEffect(() => {
 
 
 useEffect(() => {
-    if (!refsLoaded) return; 
-    const filteredTypes = getAllDropDown("SVITRAN_TYPE", docType); 
-    if (filteredTypes.length > 0) {
-      updateState({
-        sviTypes: filteredTypes,
-        selectedSVIType: "REG",
-      });
+  let isMounted = true;
+
+  const loadSviCjoOption = async () => {
+    try {
+      const response = await apiClient.get("/getHSOption");
+
+      let raw =
+        response?.data?.data?.[0]?.result ??
+        response?.data?.data?.[0] ??
+        response?.data?.result ??
+        response?.data?.data ??
+        response?.data;
+
+      if (typeof raw === "string") {
+        try {
+          raw = JSON.parse(raw);
+        } catch {
+          raw = {};
+        }
+      }
+
+      if (Array.isArray(raw)) {
+        raw = raw[0] || {};
+      }
+
+      // Some APIs wrap the actual HS_OPTION row in another result property.
+      if (raw?.result !== undefined) {
+        let nested = raw.result;
+        if (typeof nested === "string") {
+          try {
+            nested = JSON.parse(nested);
+          } catch {
+            nested = {};
+          }
+        }
+        if (Array.isArray(nested)) nested = nested[0] || {};
+        if (nested && typeof nested === "object") raw = nested;
+      }
+
+      const optionValue = String(
+        raw?.SVI_CJO ??
+        raw?.sviCjo ??
+        raw?.svi_cjo ??
+        "D"
+      ).trim().toUpperCase();
+
+      if (isMounted) {
+        setSviCjoOption(optionValue === "E" ? "E" : "D");
+      }
+
+      console.log("HS_OPTION SVI_CJO:", optionValue, raw);
+    } catch (error) {
+      console.error("Unable to load HS_OPTION.SVI_CJO:", error);
+      if (isMounted) setSviCjoOption("D");
     }
-}, [docType, refsLoaded]);
+  };
+
+  loadSviCjoOption();
+
+  return () => {
+    isMounted = false;
+  };
+}, []);
+
+
+useEffect(() => {
+  let isMounted = true;
+
+  const loadSVITypes = async () => {
+    try {
+      const payload = {
+        json_data: {
+          dropdownColumn: "SVITRAN_TYPE",
+          docCode: docType,
+        },
+      };
+
+      const response = await postRequest(
+        "getHSDropdown",
+        JSON.stringify(payload)
+      );
+
+      let raw =
+        response?.data?.[0]?.result ??
+        response?.data?.data?.[0]?.result ??
+        response?.data?.result ??
+        response?.data ??
+        [];
+
+      if (typeof raw === "string") {
+        try {
+          raw = JSON.parse(raw);
+        } catch {
+          raw = [];
+        }
+      }
+
+      const sourceTypes = Array.isArray(raw) ? raw : [];
+
+      const visibleTypes = isSviCjoEnabled
+        ? sourceTypes
+        : sourceTypes.filter(
+            (type) =>
+              String(type?.DROPDOWN_CODE || "")
+                .trim()
+                .toUpperCase() !== "CJO"
+          );
+
+      if (!isMounted) return;
+
+      const cjoAvailable = visibleTypes.some(
+        (type) =>
+          String(type?.DROPDOWN_CODE || "")
+            .trim()
+            .toUpperCase() === "CJO"
+      );
+
+      updateState({
+        sviTypes: visibleTypes,
+        selectedSVIType:
+          selectedSVIType === "CJO" && !cjoAvailable
+            ? "REG"
+            : selectedSVIType || "REG",
+        ...(!cjoAvailable
+          ? {
+              cjoId: "",
+              cjoNo: "",
+            }
+          : {}),
+      });
+
+      console.log("SVI Types:", visibleTypes);
+    } catch (error) {
+      console.error("Unable to load SVI Types:", error);
+
+      if (isMounted) {
+        updateState({
+          sviTypes: [],
+          selectedSVIType: "REG",
+          cjoId: "",
+          cjoNo: "",
+        });
+      }
+    }
+  };
+
+  loadSVITypes();
+
+  return () => {
+    isMounted = false;
+  };
+}, [docType, isSviCjoEnabled]);
 
 
   
+  const handleSVITypeChange = (value) => {
+    const nextType = String(value || "").trim().toUpperCase();
+
+    updateState({
+      selectedSVIType: nextType,
+      ...(nextType !== "CJO"
+        ? {
+            cjoId: "",
+            cjoNo: "",
+          }
+        : {}),
+    });
+  };
+
+
+  const handleCloseCJOModal = async (selectedData) => {
+    if (!selectedData) {
+      updateState({ cjoModalOpen: false });
+      return;
+    }
+
+    const selectedCjoId =
+      selectedData?.cjoId ||
+      selectedData?.groupId ||
+      "";
+
+    const selectedCjoNo =
+      selectedData?.cjoNo ||
+      "";
+
+    updateState({
+      cjoModalOpen: false,
+      isLoading: true,
+    });
+
+    try {
+      const response = await postRequest(
+        "getCJOSVIDetail",
+        JSON.stringify({
+          json_data: {
+            branchCode,
+            cjoId: selectedCjoId,
+            cjoNo: selectedCjoNo,
+          },
+        })
+      );
+
+      let raw =
+        response?.data?.[0]?.result ??
+        response?.data?.data?.[0]?.result ??
+        response?.data?.result ??
+        response?.data ??
+        [];
+
+      if (typeof raw === "string") {
+        try {
+          raw = JSON.parse(raw);
+        } catch {
+          raw = [];
+        }
+      }
+
+      const cjoServiceRows = Array.isArray(raw) ? raw : [];
+
+      const backendError = cjoServiceRows.find(
+        (row) =>
+          Number(row?.errorCount || row?.errorcount || 0) > 0 ||
+          String(row?.errorMsg || row?.errormsg || "").trim() !== ""
+      );
+
+      if (backendError) {
+        throw new Error(
+          backendError?.errorMsg ||
+          backendError?.errormsg ||
+          "Unable to retrieve CJO service details."
+        );
+      }
+
+      const mappedRows = [];
+
+      for (const row of cjoServiceRows) {
+        const serviceCode = String(row?.serviceCode || "").trim();
+        const billCode = String(row?.billCode || "").trim();
+
+        if (!serviceCode) {
+          throw new Error(
+            "The selected CJO contains a JOB row without a Service Code. Please check CJO Detail ITEM_NO."
+          );
+        }
+
+        if (!billCode) {
+          throw new Error(
+            `Service Code ${serviceCode} has no Billing Code mapping in VEH_SERVICE.`
+          );
+        }
+
+        const billSetup = await useTopBillCodeRow(billCode);
+
+        if (!billSetup) {
+          throw new Error(
+            `Billing Code ${billCode} mapped to Service Code ${serviceCode} was not found in Billing Code Master.`
+          );
+        }
+
+        const quantity =
+          parseFormattedNumber(row?.quantity || 0) || 1;
+
+        const unitPrice =
+          parseFormattedNumber(row?.sellPrice || 0) || 0;
+
+        const grossAmount =
+          parseFormattedNumber(row?.grossAmt || 0) ||
+          quantity * unitPrice;
+
+        const vatCode = row?.vatCode || "";
+        const vatRow = vatCode
+          ? getAllTopVatRow(vatCode)
+          : null;
+
+        mappedRows.push({
+          cjoLineNo: row?.cjoLineNo || null,
+          serviceCode,
+          billCode: billSetup?.billCode || billCode,
+          billName:
+            row?.serviceDescription ||
+            billSetup?.billName ||
+            "",
+          sviSpecs: row?.specs || "",
+          quantity: formatNumber(quantity, 2),
+          uomCode:
+            billSetup?.uomCode ||
+            row?.uomCode ||
+            "",
+          unitPrice: formatNumber(unitPrice, 2),
+          grossAmount: formatNumber(grossAmount, 2),
+          discRate: formatNumber(0, 2),
+          discAmount: formatNumber(0, 2),
+          netDisc: formatNumber(grossAmount, 2),
+          vatCode,
+          vatName:
+            vatRow?.vatName ||
+            vatRow?.vatDesc ||
+            "",
+          vatAmount: formatNumber(
+            parseFormattedNumber(row?.vatAmt || 0) || 0,
+            2
+          ),
+          atcCode: "",
+          atcName: "",
+          atcAmount: formatNumber(0, 2),
+          cwvatCode: "",
+          cwvatName: "",
+          cwvatAmt: formatNumber(0, 2),
+          sviAmount: formatNumber(grossAmount, 2),
+          arAcct: billSetup?.arAcct || "",
+          salesAcct: billSetup?.salesAcct || "",
+          vatAcct: vatRow?.acctCode || "",
+          discAcct:
+            billSetup?.sDiscAcct ||
+            billSetup?.discAcct ||
+            "",
+          rcCode: billSetup?.rcCode || "",
+        });
+      }
+
+      updateState({
+        cjoId: selectedCjoId,
+        cjoNo: selectedCjoNo,
+        custCode: selectedData?.custCode || "",
+        custName: selectedData?.custName || "",
+        detailRows: mappedRows,
+        detailRowsGL: [],
+      });
+
+      detailRowsRef.current = mappedRows;
+      updateTotals(mappedRows);
+
+      if (mappedRows.length === 0) {
+        await Swal.fire({
+          icon: "info",
+          title: "No Service Lines",
+          text: `CJO ${selectedCjoNo} has no SERVICE lines available for Service Invoice.`,
+        });
+      }
+    } catch (error) {
+      console.error("Unable to map CJO services to SVI:", error);
+
+      await Swal.fire({
+        icon: "error",
+        title: "CJO Billing Mapping",
+        text:
+          error?.response?.data?.message ||
+          error?.message ||
+          "Unable to load the CJO service lines.",
+      });
+
+      updateState({
+        cjoId: "",
+        cjoNo: "",
+        detailRows: [],
+        detailRowsGL: [],
+      });
+    } finally {
+      updateState({ isLoading: false });
+    }
+  };
+
+
   const handleReset = () => {
       clearSviDetailSorting();
       clearSviGlSorting();
@@ -742,6 +1114,9 @@ useEffect(() => {
       currRate:formatNumber(companyInfo?.currRate||1,6) ,
       refDocNo1: "",
       refDocNo2:"",
+      selectedSVIType: "REG",
+      cjoId: "",
+      cjoNo: "",
       fromDate:null,
       toDate:null,
       remarks:"",
@@ -880,6 +1255,8 @@ const fetchTranData = async (documentNo, branchCode,direction='') => {
       branchName:data.branchName,
       documentDate: useformatToDatev2(data.sviDate),
       selectedSVIType: data.svitranType,
+      cjoId: data.cjoId || "",
+      cjoNo: data.cjoNo || "",
       custCode: data.custCode,
       custName: data.custName,
       attention:data.attention,
@@ -986,6 +1363,8 @@ const handleActivityOption = async (action) => {
         documentNo,
         documentID,
         selectedSVIType,
+        cjoId,
+        cjoNo,
         billtermCode,
         custCode,
         custName,
@@ -1003,12 +1382,27 @@ const handleActivityOption = async (action) => {
 
       let finalDetailRowsGL = [...detailRowsGL];
 
+      if (
+        isSviCjoEnabled &&
+        String(selectedSVIType || "").trim().toUpperCase() === "CJO" &&
+        !String(cjoNo || "").trim()
+      ) {
+        await Swal.fire({
+          icon: "warning",
+          title: "Validation Error",
+          text: "CJO No. is required for Vehicle Job Order Service Invoice.",
+        });
+        return;
+      }
+
       const buildGlData = (glRows) => ({
         branchCode: branchCode,
         sviNo: documentNo || "",
         sviId: documentID || "",
         sviDate: documentDate,
         svitranType: selectedSVIType,
+        cjoId: cjoId || "",
+        cjoNo: cjoNo || "",
         billtermCode: billtermCode,
         custCode: custCode,
         custName: custName,
@@ -1444,6 +1838,12 @@ const handleCopy = async () => {
       documentDate: useGetCurrentDayV2(),
       noReprints: "0",
       isFetchDisabled: false,
+      cjoId: "",
+      cjoNo: "",
+      selectedSVIType:
+        String(selectedSVIType || "").toUpperCase() === "CJO"
+          ? "REG"
+          : selectedSVIType,
       detailRowsGL: copiedGlRows,
       ...getGLTotalsState(copiedGlRows),
     });
@@ -2543,12 +2943,37 @@ return (
                             type="select"
                             value={selectedSVIType}
                             disabled={isFormDisabled}
-                            // onChange={(val) => handleAPTypeChange({ target: { value: val } })}
+                            onChange={handleSVITypeChange}
                             options={sviTypes.map((t) => ({
                                 label: t.DROPDOWN_NAME,
                                 value: t.DROPDOWN_CODE,
                             }))}
                         />
+
+                        {isSviCjoEnabled && isVehicleJobOrderType && (
+                          <>
+                            <input
+                              type="hidden"
+                              id="cjoId"
+                              value={cjoId || ""}
+                              readOnly
+                            />
+
+                            <FieldRenderer
+                              id="cjoNo"
+                              label="CJO No."
+                              type="lookup"
+                              required
+                              value={cjoNo || ""}
+                              disabled={isFormDisabled}
+                              readOnly
+                              lookupDisabled={isFetchDisabled || !branchCode}
+                              onLookup={() =>
+                                updateState({ cjoModalOpen: true })
+                              }
+                            />
+                          </>
+                        )}
 
 
                          
@@ -3205,6 +3630,16 @@ return (
           isOpen={billtermModalOpen}
           onClose={handleCloseBillTermModal}
         />
+    )}
+
+
+    {cjoModalOpen && (
+      <SearchCJOOpen
+        isOpen={cjoModalOpen}
+        branchCode={branchCode}
+        onClose={handleCloseCJOModal}
+        onCancel={() => updateState({ cjoModalOpen: false })}
+      />
     )}
 
 

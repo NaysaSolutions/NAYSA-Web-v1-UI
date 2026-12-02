@@ -116,7 +116,16 @@ const createDetailRow = () => ({
   totCost: formatNumber(0, 2),
   netProfit: formatNumber(0, 2),
   vjeLineNo: "",
+  invType: "FG",
+  isQty: formatNumber(0, 6),
+  retQty: formatNumber(0, 6),
+  remainingQty: formatNumber(0, 6),
   sviNo: "",
+  sviStatus: "",
+  sviCancelled: "",
+  rowLocked: 0,
+  issuanceNo: "",
+  referenceNo: "",
   insSiNo: "",
 });
 
@@ -166,6 +175,7 @@ const CJO = () => {
     documentDate: getToday(),
     documentStatus: "O",
     status: "",
+    processStatus: "OPEN",
 
     branchCode: currentUserRow?.branchCode || "",
     branchName:
@@ -234,8 +244,8 @@ const CJO = () => {
     resetCancelPasswordTrigger: 0,
 
     selectedRowIndex: null,
-    itemLookupEndPoint: "getInvLookupMS",
-    itemLookupDocType: "PRMS",
+    itemLookupEndPoint: "getInvLookupFG",
+    itemLookupDocType: "CJOFG",
   });
 
   const updateState = useCallback((patch) => {
@@ -251,6 +261,7 @@ const CJO = () => {
     documentDate,
     documentStatus,
     status,
+    processStatus,
     branchCode,
     branchName,
     vjeNo,
@@ -343,6 +354,7 @@ const CJO = () => {
       documentDate: getToday(),
       documentStatus: "O",
       status: "",
+      processStatus: "OPEN",
 
       branchCode: currentUserRow?.branchCode || "",
       branchName:
@@ -469,6 +481,23 @@ const CJO = () => {
 
         if (field === "vatCode" && value && typeof value === "object") {
           row.vatCode = value.vatCode || "";
+        }
+
+        if (field === "joType") {
+          const nextType = String(value || "").trim().toUpperCase();
+
+          row.invType = nextType === "PART" ? "FG" : "";
+          row.itemNo = "";
+          row.itemDesc = "";
+          row.uomCode = "";
+          row.partClassCode = "";
+          row.unitCost = formatNumber(0, 6);
+          row.sviNo = "";
+          row.sviStatus = "";
+          row.sviCancelled = "";
+          row.rowLocked = 0;
+          row.issuanceNo = "";
+          row.referenceNo = "";
         }
 
         if (recalculate) {
@@ -800,9 +829,13 @@ const CJO = () => {
     updateState({
       selectedRowIndex: index,
       serviceCodeModalOpen:
-        String(row?.joType || "").toUpperCase() === "JOB",
+        ["JOB", "SERVICE"].includes(
+          String(row?.joType || "").trim().toUpperCase()
+        ),
       itemLookupModalOpen:
-        String(row?.joType || "").toUpperCase() !== "JOB",
+        !["JOB", "SERVICE"].includes(
+          String(row?.joType || "").trim().toUpperCase()
+        ),
     });
   };
 
@@ -828,6 +861,13 @@ const CJO = () => {
         "",
       false
     );
+
+    updateDetailRow(
+      state.selectedRowIndex,
+      "invType",
+      "",
+      false
+    );
   };
 
   const handleItemSelect = (selected) => {
@@ -846,24 +886,37 @@ const CJO = () => {
       rows[index] = {
         ...(rows[index] || createDetailRow()),
         itemNo:
+          row.itemCode ??
+          row.ITEM_CODE ??
+          row.item_code ??
+          row.fgCode ??
+          row.FG_CODE ??
           row.itemNo ??
           row.item_no ??
           "",
         itemDesc:
-          row.itemDesc ??
           row.itemName ??
+          row.ITEM_NAME ??
+          row.item_name ??
+          row.fgName ??
+          row.FG_NAME ??
+          row.itemDesc ??
           row.item_desc ??
           "",
         uomCode:
           row.uomCode ??
+          row.UOM_CODE ??
           row.uom_code ??
+          row.uom ??
           "",
         unitCost: formatNumber(
           row.unitCost ??
+          row.UNIT_COST ??
           row.unit_cost ??
           0,
           6
         ),
+        invType: "FG",
       };
 
       rows[index] = calculateDetailRow(rows[index]);
@@ -916,18 +969,26 @@ const CJO = () => {
       return false;
     }
 
-    const invalidDetail = detailRows.findIndex(
-      (row) =>
-        !String(row.joType || "").trim() ||
-        !String(row.itemNo || "").trim() ||
-        !String(row.uomCode || "").trim() ||
-        safeNumber(row.quantity) <= 0
-    );
+    const invalidDetail = detailRows.findIndex((row) => {
+      const missingFields = [];
+      if (!String(row.joType || "").trim()) missingFields.push("Job Type");
+      if (!String(row.itemNo || "").trim()) missingFields.push("Item No. / JO Code");
+      if (!String(row.uomCode || "").trim()) missingFields.push("UOM");
+      if (safeNumber(row.quantity) <= 0) missingFields.push("Quantity");
+      return missingFields.length > 0;
+    });
 
     if (invalidDetail >= 0) {
+      const row = detailRows[invalidDetail];
+      const missingFields = [];
+      if (!String(row.joType || "").trim()) missingFields.push("Job Type");
+      if (!String(row.itemNo || "").trim()) missingFields.push("Item No. / JO Code");
+      if (!String(row.uomCode || "").trim()) missingFields.push("UOM");
+      if (safeNumber(row.quantity) <= 0) missingFields.push("Quantity");
+
       await useSwalErrorAlert(
         "Validation Error",
-        `Job Detail LN # ${invalidDetail + 1} - Job Type, Item No. / JO Code, UOM and Quantity are required.`
+        `Job Detail LN # ${invalidDetail + 1} - ${missingFields.join(", ")} ${missingFields.length === 1 ? "is" : "are"} required.`
       );
       return false;
     }
@@ -988,6 +1049,11 @@ const CJO = () => {
             useformatToDatev2(header.cjoDate) || header.cjoDate || "",
           documentStatus: header.cjoHStatus || "O",
           status: header.cjoStatus || "",
+          processStatus:
+            header.processStatus ||
+            header.processingStatus ||
+            header.process_status ||
+            "OPEN",
 
           branchCode: header.branchCode || selectedBranch,
           branchName: header.branchName || "",
@@ -1118,6 +1184,12 @@ const CJO = () => {
             String(row.vjeLineNo ?? "").trim() === ""
               ? null
               : Number(row.vjeLineNo),
+          invType:
+            String(row.joType || "").trim().toUpperCase() === "PART"
+              ? "FG"
+              : (row.invType || ""),
+          isQty: safeNumber(row.isQty),
+          retQty: safeNumber(row.retQty),
           sviNo: row.sviNo || "",
           insSiNo: row.insSiNo || "",
         })),
@@ -1151,6 +1223,7 @@ const CJO = () => {
         documentNo: savedNo || documentNo,
         documentID: savedId || documentID,
         status: "OPEN",
+        processStatus: "OPEN",
       });
 
       await useSwalSuccessAlert(
@@ -1324,6 +1397,31 @@ const CJO = () => {
     </div>
   );
 
+  const isCJODetailRowLocked = (row) => {
+    const joType = String(row?.joType || "").trim().toUpperCase();
+
+    if (!["JOB", "SERVICE"].includes(joType)) {
+      return false;
+    }
+
+    // Preferred backend-driven flag. If the API returns rowLocked,
+    // trust it completely so a cancelled SVI can unlock the row.
+    if (row?.rowLocked !== undefined && row?.rowLocked !== null) {
+      return Number(row.rowLocked) === 1;
+    }
+
+    // Fallback for older API results that do not yet return rowLocked.
+    const sviCancelled = String(row?.sviCancelled || "")
+      .trim()
+      .toUpperCase();
+
+    return (
+      String(row?.sviNo || "").trim() !== "" &&
+      sviCancelled !== "Y"
+    );
+  };
+
+
   const amountInput = (
     row,
     index,
@@ -1335,14 +1433,14 @@ const CJO = () => {
       type="text"
       className="w-full global-tran-td-inputclass-ui text-right"
       value={row[field] || ""}
-      readOnly={readOnly || isFormDisabled}
+      readOnly={readOnly || isFormDisabled || isCJODetailRowLocked(row)}
       onChange={(e) => {
         const value = e.target.value.replace(/[^0-9.-]/g, "");
 
         updateDetailRow(index, field, value, false);
       }}
       onBlur={(e) => {
-        if (readOnly || isFormDisabled) return;
+        if (readOnly || isFormDisabled || isCJODetailRowLocked(row)) return;
 
         const numeric = safeNumber(e.target.value);
 
@@ -1394,9 +1492,31 @@ const CJO = () => {
             </h1>
           </div>
 
-          <div className="global-tran-headerstat-div-ui">
+          <div className="global-tran-headerstat-div-ui flex items-center gap-8">
             <div>
-              <DocumentStatusTrigger docType={docType} tranId={state.documentID} docNo={state.documentNo} docDate={state.documentDate} status={displayStatus} branchCode={state.branchCode} />
+              <div className="global-tran-headerstat-text-ui">
+                Process Status
+              </div>
+              <h1
+                className={`global-tran-stat-text-ui uppercase ${
+                  String(processStatus || "").trim().toUpperCase() === "CLOSED"
+                    ? "global-tran-stat-text-finalized-ui"
+                    : "global-tran-stat-text-open-ui"
+                }`}
+              >
+                {processStatus || "OPEN"}
+              </h1>
+            </div>
+
+            <div className="text-center">
+              <DocumentStatusTrigger
+                docType={docType}
+                tranId={state.documentID}
+                docNo={state.documentNo}
+                docDate={state.documentDate}
+                status={displayStatus}
+                branchCode={state.branchCode}
+              />
               <h1
                 className={`global-tran-stat-text-ui uppercase ${statusClass}`}
               >
@@ -1841,6 +1961,10 @@ const CJO = () => {
                       Net Profit
                     </th>
 
+                    <th className="global-tran-th-ui w-[160px]">
+                      Reference No.
+                    </th>
+
                     {!isFormDisabled && (
                       <th className="global-tran-th-ui sticky right-0 z-10 w-[90px] bg-blue-100 dark:bg-blue-900">
                         Actions
@@ -1863,7 +1987,7 @@ const CJO = () => {
                         <select
                           className="w-full global-tran-td-inputclass-ui"
                           value={row.joType || "PART"}
-                          disabled={isFormDisabled}
+                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
                           onChange={(e) =>
                             updateDetailRow(
                               index,
@@ -1886,7 +2010,7 @@ const CJO = () => {
                             readOnly
                           />
 
-                          {!isFormDisabled && (
+                          {!isFormDisabled && !isCJODetailRowLocked(row) && (
                             <FontAwesomeIcon
                               icon={faMagnifyingGlass}
                               className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
@@ -1902,7 +2026,7 @@ const CJO = () => {
                         <input
                           className="w-full global-tran-td-inputclass-ui"
                           value={row.itemDesc || ""}
-                          disabled={isFormDisabled}
+                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
                           onChange={(e) =>
                             updateDetailRow(
                               index,
@@ -1918,7 +2042,7 @@ const CJO = () => {
                         <input
                           className="w-full global-tran-td-inputclass-ui"
                           value={row.specs || ""}
-                          disabled={isFormDisabled}
+                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
                           onChange={(e) =>
                             updateDetailRow(
                               index,
@@ -1934,7 +2058,7 @@ const CJO = () => {
                         <input
                           className="w-full global-tran-td-inputclass-ui text-center"
                           value={row.uomCode || ""}
-                          disabled={isFormDisabled}
+                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
                           onChange={(e) =>
                             updateDetailRow(
                               index,
@@ -1950,7 +2074,7 @@ const CJO = () => {
                         <input
                           className="w-full global-tran-td-inputclass-ui"
                           value={row.partClassCode || ""}
-                          disabled={isFormDisabled}
+                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
                           onChange={(e) =>
                             updateDetailRow(
                               index,
@@ -1998,7 +2122,7 @@ const CJO = () => {
                             readOnly
                           />
 
-                          {!isFormDisabled && (
+                          {!isFormDisabled && !isCJODetailRowLocked(row) && (
                             <FontAwesomeIcon
                               icon={faMagnifyingGlass}
                               className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
@@ -2062,12 +2186,28 @@ const CJO = () => {
                         )}
                       </td>
 
+                      <td className="global-tran-td-ui">
+                        <input
+                          className="w-full global-tran-td-inputclass-ui text-center"
+                          value={
+                            ["JOB", "SERVICE"].includes(
+                              String(row.joType || "").trim().toUpperCase()
+                            )
+                              ? (row.sviNo || "")
+                              : (row.issuanceNo || row.fgisNo || row.insSiNo || "")
+                          }
+                          readOnly
+                          disabled
+                        />
+                      </td>
+
                       {!isFormDisabled && (
                         <td className="global-tran-td-ui sticky right-0 bg-white text-center dark:bg-black">
                           <div className="flex justify-center gap-1">
                             <button
                               type="button"
-                              className="global-tran-td-button-add-ui"
+                              className="global-tran-td-button-add-ui disabled:opacity-40 disabled:cursor-not-allowed"
+                              disabled={isCJODetailRowLocked(row)}
                               onClick={() =>
                                 addDetailRow(index)
                               }
@@ -2077,7 +2217,8 @@ const CJO = () => {
 
                             <button
                               type="button"
-                              className="global-tran-td-button-delete-ui"
+                              className="global-tran-td-button-delete-ui disabled:opacity-40 disabled:cursor-not-allowed"
+                              disabled={isCJODetailRowLocked(row)}
                               onClick={() =>
                                 deleteDetailRow(index)
                               }
