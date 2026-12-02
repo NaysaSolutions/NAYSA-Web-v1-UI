@@ -8,7 +8,7 @@ import {
   faTrashAlt,
 } from "@fortawesome/free-solid-svg-icons";
 
-import { apiClient } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
+import { apiClient, fetchDataJson } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import { useReset } from "@/NAYSA Cloud/Components/ResetContext.jsx";
 
@@ -16,12 +16,12 @@ import Header from "@/NAYSA Cloud/Components/Header";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 import DateFormatInput from "@/NAYSA Cloud/Global/DateFormatInput.jsx";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
+import { useSelectedHSColConfig } from "@/NAYSA Cloud/Global/selectedData";
 
 import BranchLookupModal from "@/NAYSA Cloud/Lookup/SearchBranchRef";
 import SearchCustMast from "@/NAYSA Cloud/Lookup/SearchCustMast.jsx";
 import SearchGlobalLookupv1 from "@/NAYSA Cloud/Lookup/SearchGlobalLookupv1.jsx";
 import SearchVEServiceCodeRef from "@/NAYSA Cloud/Lookup/SearchVEServiceCodeRef.jsx";
-import ItemMastLookupModal from "@/NAYSA Cloud/Lookup/SearchItemMast.jsx";
 import VATLookupModal from "@/NAYSA Cloud/Lookup/SearchVATRef.jsx";
 import AllTranHistory from "@/NAYSA Cloud/Lookup/SearchGlobalTranHistory.jsx";
 import AllTranDocNo from "@/NAYSA Cloud/Lookup/SearchDocNo.jsx";
@@ -99,7 +99,7 @@ const firstNonBlank = (...values) => {
   return "";
 };
 
-const createDetailRow = () => ({
+const createDetailRow = (overrides = {}) => ({
   joType: "PART",
   itemNo: "",
   itemDesc: "",
@@ -127,6 +127,17 @@ const createDetailRow = () => ({
   issuanceNo: "",
   referenceNo: "",
   insSiNo: "",
+  // FG Location Balance / stock-layer reference for PART lines
+  qtyOnHand: formatNumber(0, 6),
+  whouseCode: "",
+  whouseName: "",
+  locCode: "",
+  locName: "",
+  lotNo: "",
+  bbDate: "",
+  qstatCode: "",
+  uniqueKey: "",
+  ...overrides,
 });
 
 const vehicleLookupColumns = [
@@ -168,6 +179,7 @@ const CJO = () => {
     new URLSearchParams(location.search).get("viewDocument") === "true";
 
   const [topTab, setTopTab] = useState("details");
+  const [activeHeaderTab, setActiveHeaderTab] = useState("header");
 
   const [state, setState] = useState({
     documentID: "",
@@ -244,8 +256,8 @@ const CJO = () => {
     resetCancelPasswordTrigger: 0,
 
     selectedRowIndex: null,
-    itemLookupEndPoint: "getInvLookupFG",
-    itemLookupDocType: "CJOFG",
+    fgLocationBalanceRows: [],
+    fgLocationBalanceHeader: [],
   });
 
   const updateState = useCallback((patch) => {
@@ -347,7 +359,75 @@ const CJO = () => {
     };
   }, [detailRows]);
 
+  const buildDetailTotals = useCallback((rows = []) => {
+    const values = rows.reduce(
+      (acc, row) => {
+        acc.quantity += safeNumber(row.quantity);
+        acc.gross += safeNumber(row.grossAmt);
+        acc.vat += safeNumber(row.vatAmt);
+        acc.net += safeNumber(row.netAmt);
+        acc.cost += safeNumber(row.totCost);
+        acc.profit += safeNumber(row.netProfit);
+        return acc;
+      },
+      {
+        quantity: 0,
+        gross: 0,
+        vat: 0,
+        net: 0,
+        cost: 0,
+        profit: 0,
+      }
+    );
+
+    return {
+      quantity: formatNumber(values.quantity, 6),
+      gross: formatNumber(values.gross, 2),
+      vat: formatNumber(values.vat, 2),
+      net: formatNumber(values.net, 2),
+      cost: formatNumber(values.cost, 2),
+      profit: formatNumber(values.profit, 2),
+    };
+  }, []);
+
+  const indexedDetailRows = useMemo(
+    () => detailRows.map((row, index) => ({ row, index })),
+    [detailRows]
+  );
+
+  const serviceDetailRows = useMemo(
+    () =>
+      indexedDetailRows.filter(({ row }) =>
+        ["JOB", "SERVICE"].includes(
+          String(row?.joType || "").trim().toUpperCase()
+        )
+      ),
+    [indexedDetailRows]
+  );
+
+  const partDetailRows = useMemo(
+    () =>
+      indexedDetailRows.filter(
+        ({ row }) =>
+          !["JOB", "SERVICE"].includes(
+            String(row?.joType || "").trim().toUpperCase()
+          )
+      ),
+    [indexedDetailRows]
+  );
+
+  const serviceTotals = useMemo(
+    () => buildDetailTotals(serviceDetailRows.map(({ row }) => row)),
+    [buildDetailTotals, serviceDetailRows]
+  );
+
+  const partTotals = useMemo(
+    () => buildDetailTotals(partDetailRows.map(({ row }) => row)),
+    [buildDetailTotals, partDetailRows]
+  );
+
   const handleReset = useCallback(() => {
+    setActiveHeaderTab("header");
     updateState({
       documentID: "",
       documentNo: "",
@@ -415,6 +495,8 @@ const CJO = () => {
       vatLookupModalOpen: false,
 
       vehicleOptions: [],
+      fgLocationBalanceRows: [],
+      fgLocationBalanceHeader: [],
       showCancelModal: false,
       showAllTranDocNo: false,
       resetCancelPasswordTrigger: 0,
@@ -514,10 +596,10 @@ const CJO = () => {
     [calculateDetailRow, updateState]
   );
 
-  const addDetailRow = (afterIndex = -1) => {
+  const addDetailRow = (afterIndex = -1, overrides = {}) => {
     updateState((prev) => {
       const rows = [...prev.detailRows];
-      const newRow = createDetailRow();
+      const newRow = createDetailRow(overrides);
 
       if (afterIndex >= 0) {
         rows.splice(afterIndex + 1, 0, newRow);
@@ -823,20 +905,111 @@ const CJO = () => {
   };
 
 
-  const openItemLookup = (index) => {
+  const openItemLookup = async (index) => {
     const row = detailRows[index];
+    const rowType = String(row?.joType || "").trim().toUpperCase();
 
-    updateState({
-      selectedRowIndex: index,
-      serviceCodeModalOpen:
-        ["JOB", "SERVICE"].includes(
-          String(row?.joType || "").trim().toUpperCase()
-        ),
-      itemLookupModalOpen:
-        !["JOB", "SERVICE"].includes(
-          String(row?.joType || "").trim().toUpperCase()
-        ),
-    });
+    updateState({ selectedRowIndex: index });
+
+    if (["JOB", "SERVICE"].includes(rowType)) {
+      updateState({
+        serviceCodeModalOpen: true,
+        itemLookupModalOpen: false,
+      });
+      return;
+    }
+
+    if (!branchCode) {
+      useSwalInfoAlert(
+        "Branch Required",
+        "Please select a branch before selecting a part."
+      );
+      return;
+    }
+
+    updateState({ isLoading: true });
+
+    try {
+      // Same FG Location Balance source used by FGIS.
+      // CJO has no Warehouse / Location header, so the lookup is branch-wide
+      // and the user selects the actual stock/location row from the modal.
+      const response = await fetchDataJson("getInvLookupFG", {
+        userCode:
+          currentUserRow?.userCode ||
+          currentUserRow?.USER_CODE ||
+          "NSI",
+        branchCode: branchCode || "",
+        whouseCode: "",
+        locCode: "",
+        docType: "FGIS",
+        tranType: "IL",
+      });
+
+      const raw =
+        response?.data?.[0]?.result ??
+        response?.data?.result ??
+        response?.data ??
+        [];
+
+      let lookupRows = raw;
+      if (typeof lookupRows === "string") {
+        try {
+          lookupRows = JSON.parse(lookupRows);
+        } catch {
+          lookupRows = [];
+        }
+      }
+
+      const balanceRows = (Array.isArray(lookupRows) ? lookupRows : []).filter(
+        (item) =>
+          (parseFormattedNumber(
+            item?.qtyHand ??
+              item?.qtyOnHand ??
+              item?.QTY_HAND ??
+              item?.QTY_ON_HAND ??
+              0
+          ) || 0) > 0
+      );
+
+      if (!balanceRows.length) {
+        useSwalInfoAlert(
+          "FG Location Balance",
+          "No Finished Goods with Quantity on Hand were found for the selected branch."
+        );
+        updateState({
+          itemLookupModalOpen: false,
+          fgLocationBalanceRows: [],
+          fgLocationBalanceHeader: [],
+        });
+        return;
+      }
+
+      const colConfig = await useSelectedHSColConfig(
+        "getInvLookupFG",
+        currentUserRow?.userCode || currentUserRow?.USER_CODE || "NSI"
+      );
+
+      updateState({
+        fgLocationBalanceRows: balanceRows,
+        fgLocationBalanceHeader: colConfig || [],
+        itemLookupModalOpen: true,
+      });
+    } catch (error) {
+      console.error("CJO FG Location Balance lookup error:", error);
+      useSwalErrorAlert(
+        "FG Location Balance",
+        error?.response?.data?.message ||
+          error?.message ||
+          "Unable to retrieve FG Location Balance."
+      );
+      updateState({
+        itemLookupModalOpen: false,
+        fgLocationBalanceRows: [],
+        fgLocationBalanceHeader: [],
+      });
+    } finally {
+      updateState({ isLoading: false });
+    }
   };
 
   const handleServiceCodeSelect = (selected) => {
@@ -871,20 +1044,39 @@ const CJO = () => {
   };
 
   const handleItemSelect = (selected) => {
-    updateState({ itemLookupModalOpen: false });
+    updateState({
+      itemLookupModalOpen: false,
+      fgLocationBalanceRows: [],
+      fgLocationBalanceHeader: [],
+    });
 
     if (!selected || state.selectedRowIndex === null) return;
 
-    const row = Array.isArray(selected?.records)
-      ? selected.records[0]
-      : selected?.records || selected;
+    const selectedRows = Array.isArray(selected?.records)
+      ? selected.records
+      : selected?.records
+        ? [selected.records]
+        : Array.isArray(selected)
+          ? selected
+          : [selected];
 
-    updateState((prev) => {
-      const rows = [...prev.detailRows];
-      const index = prev.selectedRowIndex;
+    const validRows = selectedRows.filter(Boolean);
+    if (!validRows.length) return;
 
-      rows[index] = {
-        ...(rows[index] || createDetailRow()),
+    const mapFGLocationBalanceRow = (row, baseRow = {}) => {
+      const qtyOnHand =
+        parseFormattedNumber(
+          row.qtyHand ??
+            row.qtyOnHand ??
+            row.QTY_HAND ??
+            row.QTY_ON_HAND ??
+            0
+        ) || 0;
+
+      return calculateDetailRow({
+        ...createDetailRow({ joType: "PART", invType: "FG" }),
+        ...baseRow,
+        joType: "PART",
         itemNo:
           row.itemCode ??
           row.ITEM_CODE ??
@@ -911,18 +1103,72 @@ const CJO = () => {
           "",
         unitCost: formatNumber(
           row.unitCost ??
-          row.UNIT_COST ??
-          row.unit_cost ??
-          0,
+            row.UNIT_COST ??
+            row.unit_cost ??
+            0,
           6
         ),
+        qtyOnHand: formatNumber(qtyOnHand, 6),
+        whouseCode:
+          row.whouseCode ??
+          row.whCode ??
+          row.WH_CODE ??
+          row.WHOUSE_CODE ??
+          "",
+        whouseName:
+          row.whouseName ??
+          row.whName ??
+          row.WH_NAME ??
+          row.WHOUSE_NAME ??
+          "",
+        locCode:
+          row.locCode ??
+          row.locationCode ??
+          row.LOC_CODE ??
+          "",
+        locName:
+          row.locName ??
+          row.locationName ??
+          row.LOC_NAME ??
+          "",
+        lotNo: row.lotNo ?? row.LOT_NO ?? "",
+        bbDate: row.bbDate ?? row.BB_DATE ?? "",
+        qstatCode:
+          row.qstatCode ??
+          row.QSTAT_CODE ??
+          row.itemStat ??
+          "",
+        uniqueKey:
+          row.uniqueKey ??
+          row.unique_key ??
+          row.UNIQUE_KEY ??
+          "",
         invType: "FG",
-      };
+      });
+    };
 
-      rows[index] = calculateDetailRow(rows[index]);
+    updateState((prev) => {
+      const rows = [...prev.detailRows];
+      const index = prev.selectedRowIndex;
+      const currentRow =
+        rows[index] ||
+        createDetailRow({ joType: "PART", invType: "FG" });
+
+      // First checked FG replaces the active Parts row.
+      rows[index] = mapFGLocationBalanceRow(validRows[0], currentRow);
+
+      // Additional checked FG records are inserted as new Parts rows.
+      if (validRows.length > 1) {
+        const additionalRows = validRows
+          .slice(1)
+          .map((row) => mapFGLocationBalanceRow(row));
+
+        rows.splice(index + 1, 0, ...additionalRows);
+      }
 
       return {
         detailRows: rows,
+        selectedRowIndex: null,
       };
     });
   };
@@ -1033,6 +1279,15 @@ const CJO = () => {
               vatAmt: formatNumber(row.vatAmt || 0, 2),
               netAmt: formatNumber(row.netAmt || 0, 2),
               unitCost: formatNumber(row.unitCost || 0, 6),
+              qtyOnHand: formatNumber(row.qtyOnHand ?? row.qty_onhand ?? 0, 6),
+              whouseCode: row.whouseCode ?? row.whouse_code ?? "",
+              whouseName: row.whouseName ?? row.whouse_name ?? "",
+              locCode: row.locCode ?? row.loc_code ?? "",
+              locName: row.locName ?? row.loc_name ?? "",
+              lotNo: row.lotNo ?? row.lot_no ?? "",
+              bbDate: row.bbDate ?? row.bb_date ?? "",
+              qstatCode: row.qstatCode ?? row.qstat_code ?? "",
+              uniqueKey: row.uniqueKey ?? row.stockUniqueKey ?? row.stock_unique_key ?? "",
               totCost: formatNumber(row.totCost || 0, 2),
               netProfit: formatNumber(row.netProfit || 0, 2),
             }))
@@ -1080,13 +1335,13 @@ const CJO = () => {
           mvrrNo: header.mvrrNo || "",
 
           dateStarted: header.dateStarted
-            ? String(header.dateStarted).slice(0, 10)
+            ? useformatToDatev2(header.dateStarted)
             : "",
           dateDue: header.dateDue
-            ? String(header.dateDue).slice(0, 10)
+            ? useformatToDatev2(header.dateDue)
             : "",
           dateCompleted: header.dateCompleted
-            ? String(header.dateCompleted).slice(0, 10)
+            ? useformatToDatev2(header.dateCompleted)
             : "",
 
           insuranceCode: header.insuCo || "",
@@ -1190,6 +1445,15 @@ const CJO = () => {
               : (row.invType || ""),
           isQty: safeNumber(row.isQty),
           retQty: safeNumber(row.retQty),
+          qtyOnHand: safeNumber(row.qtyOnHand),
+          whouseCode: row.whouseCode || "",
+          whouseName: row.whouseName || "",
+          locCode: row.locCode || "",
+          locName: row.locName || "",
+          lotNo: row.lotNo || "",
+          bbDate: row.bbDate || null,
+          qstatCode: row.qstatCode || "",
+          stockUniqueKey: row.uniqueKey || "",
           sviNo: row.sviNo || "",
           insSiNo: row.insSiNo || "",
         })),
@@ -1454,6 +1718,346 @@ const CJO = () => {
     />
   );
 
+  const renderStandardDetailSection = ({
+    title,
+    rows,
+    totals,
+    addType = "PART",
+    referenceLabel = "Reference No.",
+    codeLabel = "Item No. / JO Code",
+    descriptionLabel = "Item / JO Description",
+    showPartClass = true,
+    showSalesColumns = true,
+    showCostColumns = true,
+    showProfitColumn = true,
+    showQuantityTotal = false,
+    showStockColumns = false,
+  }) => (
+    <div className="global-tran-tab-div-ui">
+      <div className="global-tran-tab-nav-ui">
+        <div className="flex flex-row sm:flex-row">
+          <span className="global-tran-tab-padding-ui global-tran-tab-text_active-ui">
+            {title}
+          </span>
+        </div>
+      </div>
+
+      <div className="global-tran-table-main-div-ui">
+        <div className="global-tran-table-main-sub-div-ui">
+          <table
+            className={`${showStockColumns ? "min-w-[1900px]" : showSalesColumns ? (showCostColumns ? "min-w-[1600px]" : "min-w-[1250px]") : "min-w-[1050px]"} border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 [&_td]:border-t-0 [&_td]:border-l-0 [&_td]:border-r [&_td]:border-b [&_td]:border-slate-200 [&_tr>td:first-child]:border-l`}
+          >
+            <thead className="global-tran-thead-div-ui">
+              <tr>
+                <th className="global-tran-th-ui w-[55px]">LN</th>
+                <th className="global-tran-th-ui w-[150px]">{codeLabel}</th>
+                <th className="global-tran-th-ui w-[240px]">{descriptionLabel}</th>
+                <th className="global-tran-th-ui w-[220px]">Specification</th>
+                <th className="global-tran-th-ui w-[90px]">UOM</th>
+                {showStockColumns && (
+                  <>
+                    <th className="global-tran-th-ui w-[120px]">On Hand</th>
+                    <th className="global-tran-th-ui w-[130px]">Warehouse</th>
+                    <th className="global-tran-th-ui w-[130px]">Location</th>
+                    <th className="global-tran-th-ui w-[120px]">Lot No.</th>
+                    <th className="global-tran-th-ui w-[130px]">BB Date</th>
+                    <th className="global-tran-th-ui w-[130px]">Quality Status</th>
+                  </>
+                )}
+                {showPartClass && (
+                  <th className="global-tran-th-ui w-[130px]">Condition / Class</th>
+                )}
+                <th className="global-tran-th-ui w-[110px]">Quantity</th>
+                {showSalesColumns && (
+                  <>
+                    <th className="global-tran-th-ui w-[120px]">Unit Price</th>
+                    <th className="global-tran-th-ui w-[120px]">Gross Amount</th>
+                    <th className="global-tran-th-ui w-[100px]">VAT Code</th>
+                    <th className="global-tran-th-ui w-[120px]">VAT Amount</th>
+                    <th className="global-tran-th-ui w-[120px]">Net Amount</th>
+                  </>
+                )}
+                {showCostColumns && (
+                  <>
+                    <th className="global-tran-th-ui w-[120px]">Unit Cost</th>
+                    <th className="global-tran-th-ui w-[120px]">Total Cost</th>
+                    {showProfitColumn && (
+                      <th className="global-tran-th-ui w-[120px]">Net Profit</th>
+                    )}
+                  </>
+                )}
+                <th className="global-tran-th-ui w-[160px]">{referenceLabel}</th>
+                {!isFormDisabled && (
+                  <th className="global-tran-th-ui sticky top-0 right-0 z-10 w-[90px] bg-blue-100 dark:bg-blue-900">
+                    Actions
+                  </th>
+                )}
+              </tr>
+            </thead>
+
+            <tbody className="relative">
+              {rows.map(({ row, index }) => (
+                <tr key={index} className="global-tran-tr-ui">
+                  <td className="global-tran-td-ui text-center">{index + 1}</td>
+
+                  <td className="global-tran-td-ui relative">
+                    <div className="flex items-center">
+                      <input
+                        className="w-full global-tran-td-inputclass-ui pr-7"
+                        value={row.itemNo || ""}
+                        readOnly
+                      />
+                      {!isFormDisabled && !isCJODetailRowLocked(row) && (
+                        <FontAwesomeIcon
+                          icon={faMagnifyingGlass}
+                          className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
+                          onClick={() => openItemLookup(index)}
+                        />
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="global-tran-td-ui">
+                    <input
+                      className="w-full global-tran-td-inputclass-ui"
+                      value={row.itemDesc || ""}
+                      disabled={isFormDisabled || isCJODetailRowLocked(row)}
+                      onChange={(e) => updateDetailRow(index, "itemDesc", e.target.value, false)}
+                    />
+                  </td>
+
+                  <td className="global-tran-td-ui">
+                    <input
+                      className="w-full global-tran-td-inputclass-ui"
+                      value={row.specs || ""}
+                      disabled={isFormDisabled || isCJODetailRowLocked(row)}
+                      onChange={(e) => updateDetailRow(index, "specs", e.target.value, false)}
+                    />
+                  </td>
+
+                  <td className="global-tran-td-ui">
+                    <input
+                      className="w-full global-tran-td-inputclass-ui text-center"
+                      value={row.uomCode || ""}
+                      disabled={isFormDisabled || isCJODetailRowLocked(row)}
+                      onChange={(e) => updateDetailRow(index, "uomCode", e.target.value, false)}
+                    />
+                  </td>
+
+                  {showStockColumns && (
+                    <>
+                      <td className="global-tran-td-ui">
+                        <input
+                          className="w-full global-tran-td-inputclass-ui text-right"
+                          value={formatNumber(row.qtyOnHand || 0, 6)}
+                          readOnly
+                          disabled
+                        />
+                      </td>
+                      <td className="global-tran-td-ui">
+                        <input
+                          className="w-full global-tran-td-inputclass-ui text-center"
+                          value={row.whouseCode || ""}
+                          readOnly
+                          disabled
+                        />
+                      </td>
+                      <td className="global-tran-td-ui">
+                        <input
+                          className="w-full global-tran-td-inputclass-ui text-center"
+                          value={row.locCode || ""}
+                          readOnly
+                          disabled
+                        />
+                      </td>
+                      <td className="global-tran-td-ui">
+                        <input
+                          className="w-full global-tran-td-inputclass-ui text-center"
+                          value={row.lotNo || ""}
+                          readOnly
+                          disabled
+                        />
+                      </td>
+                      <td className="global-tran-td-ui">
+                        <input
+                          id={`bbDate-${index}`}
+                          type="date"
+                          className="w-full global-tran-td-inputclass-ui text-center"
+                          value={String(row.bbDate || "").slice(0, 10)}
+                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
+                          onChange={(e) =>
+                            updateDetailRow(index, "bbDate", e.target.value, false)
+                          }
+                        />
+                      </td>
+                      <td className="global-tran-td-ui">
+                        <input
+                          className="w-full global-tran-td-inputclass-ui text-center"
+                          value={row.qstatCode || ""}
+                          readOnly
+                          disabled
+                        />
+                      </td>
+                    </>
+                  )}
+
+                  {showPartClass && (
+                    <td className="global-tran-td-ui">
+                      <input
+                        className="w-full global-tran-td-inputclass-ui"
+                        value={row.partClassCode || ""}
+                        disabled={isFormDisabled || isCJODetailRowLocked(row)}
+                        onChange={(e) => updateDetailRow(index, "partClassCode", e.target.value, false)}
+                      />
+                    </td>
+                  )}
+
+                  <td className="global-tran-td-ui">{amountInput(row, index, "quantity", 6)}</td>
+
+                  {showSalesColumns && (
+                    <>
+                      <td className="global-tran-td-ui">{amountInput(row, index, "sellPrice", 2)}</td>
+                      <td className="global-tran-td-ui">{amountInput(row, index, "grossAmt", 2, true)}</td>
+
+                      <td className="global-tran-td-ui relative">
+                        <div className="flex items-center">
+                          <input
+                            className="w-full global-tran-td-inputclass-ui pr-7 text-center"
+                            value={row.vatCode || ""}
+                            readOnly
+                          />
+                          {!isFormDisabled && !isCJODetailRowLocked(row) && (
+                            <FontAwesomeIcon
+                              icon={faMagnifyingGlass}
+                              className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
+                              onClick={() =>
+                                updateState({
+                                  selectedRowIndex: index,
+                                  vatLookupModalOpen: true,
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="global-tran-td-ui">{amountInput(row, index, "vatAmt", 2, true)}</td>
+                      <td className="global-tran-td-ui">{amountInput(row, index, "netAmt", 2, true)}</td>
+                    </>
+                  )}
+
+                  {showCostColumns && (
+                    <>
+                      <td className="global-tran-td-ui">{amountInput(row, index, "unitCost", 6)}</td>
+                      <td className="global-tran-td-ui">{amountInput(row, index, "totCost", 2, true)}</td>
+                      {showProfitColumn && (
+                        <td className="global-tran-td-ui">{amountInput(row, index, "netProfit", 2, true)}</td>
+                      )}
+                    </>
+                  )}
+
+                  <td className="global-tran-td-ui">
+                    <input
+                      className="w-full global-tran-td-inputclass-ui text-center"
+                      value={
+                        row.referenceNo ||
+                        (["JOB", "SERVICE"].includes(
+                          String(row.joType || "").trim().toUpperCase()
+                        )
+                          ? row.sviNo || ""
+                          : row.issuanceNo || row.fgisNo || row.insSiNo || "")
+                      }
+                      readOnly
+                      disabled
+                    />
+                  </td>
+
+                  {!isFormDisabled && (
+                    <td className="global-tran-td-ui sticky right-0 bg-white text-center dark:bg-black">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          className="global-tran-td-button-add-ui disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={isCJODetailRowLocked(row)}
+                          onClick={() =>
+                            addDetailRow(index, {
+                              joType: addType,
+                              invType: addType === "PART" ? "FG" : "",
+                            })
+                          }
+                        >
+                          <FontAwesomeIcon icon={faPlus} />
+                        </button>
+                        <button
+                          type="button"
+                          className="global-tran-td-button-delete-ui disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={isCJODetailRowLocked(row)}
+                          onClick={() => deleteDetailRow(index)}
+                        >
+                          <FontAwesomeIcon icon={faTrashAlt} />
+                        </button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="global-tran-tab-footer-main-div-ui">
+        <div className="global-tran-tab-footer-button-div-ui">
+          <button
+            type="button"
+            disabled={isFormDisabled}
+            className="global-tran-tab-footer-button-add-ui"
+            onClick={() =>
+              addDetailRow(-1, {
+                joType: addType,
+                invType: addType === "PART" ? "FG" : "",
+              })
+            }
+          >
+            <FontAwesomeIcon icon={faPlus} className="mr-2" />
+            Add
+          </button>
+        </div>
+
+        <div className="global-tran-tab-footer-total-main-div-ui grid grid-cols-[auto_auto] gap-1">
+          {showQuantityTotal && (
+            <>
+              <div className="global-tran-tab-footer-total-label-ui">Total Quantity:</div>
+              <div className="global-tran-tab-footer-total-value-ui">{totals.quantity}</div>
+            </>
+          )}
+          {showSalesColumns && (
+            <>
+              <div className="global-tran-tab-footer-total-label-ui">Gross Amount:</div>
+              <div className="global-tran-tab-footer-total-value-ui">{totals.gross}</div>
+              <div className="global-tran-tab-footer-total-label-ui">VAT Amount:</div>
+              <div className="global-tran-tab-footer-total-value-ui">{totals.vat}</div>
+              <div className="global-tran-tab-footer-total-label-ui">Net Amount:</div>
+              <div className="global-tran-tab-footer-total-value-ui">{totals.net}</div>
+            </>
+          )}
+          {showCostColumns && (
+            <>
+              <div className="global-tran-tab-footer-total-label-ui">Total Cost:</div>
+              <div className="global-tran-tab-footer-total-value-ui">{totals.cost}</div>
+              {showProfitColumn && (
+                <>
+                  <div className="global-tran-tab-footer-total-label-ui">Net Profit:</div>
+                  <div className="global-tran-tab-footer-total-value-ui">{totals.profit}</div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="global-tran-main-div-ui">
       {state.isLoading && <LoadingSpinner />}
@@ -1527,770 +2131,399 @@ const CJO = () => {
         </div>
 
         {/* =====================================================
-            HEADER
+            BASIC INFORMATION / VEHICLE INFORMATION
+            Follows the standard Job Order tab interface.
             ===================================================== */}
         <div className="global-tran-header-div-ui">
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-            {/* COLUMN 1 - DOCUMENT / CUSTOMER */}
-            <div className="global-tran-textbox-group-div-ui">
-              <FieldRenderer
-                id="branchName"
-                label="Branch"
-                type="lookup"
-                value={branchName || ""}
-                readOnly
-                disabled={isFormDisabled || !!documentNo}
-                lookupDisabled={isFormDisabled || !!documentNo}
-                onLookup={() =>
-                  updateState({ branchModalOpen: true })
-                }
-              />
+          {/* Tab Navigation - same visual pattern as Job Order */}
+          <div className="global-tran-header-tab-div-ui">
+            <button
+              type="button"
+              className={`global-tran-tab-padding-ui ${
+                activeHeaderTab === "header"
+                  ? "global-tran-tab-text_active-ui"
+                  : "global-tran-tab-text_inactive-ui"
+              }`}
+              onClick={() => setActiveHeaderTab("header")}
+            >
+              Basic Information
+            </button>
 
-              <FieldRenderer
-                id="cjoNo"
-                label="CJO No."
-                type="lookup"
-                value={documentNo || ""}
-                disabled={isFormDisabled}
-                onChange={(value) =>
-                  updateState({ documentNo: String(value || "").toUpperCase() })
-                }
-                onLookup={() => updateState({ showAllTranDocNo: true })}
-                onBlur={handleDocNoBlur}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleDocNoBlur();
-                  }
-                }}
-              />
+            <button
+              type="button"
+              className={`global-tran-tab-padding-ui ${
+                activeHeaderTab === "vehicle"
+                  ? "global-tran-tab-text_active-ui"
+                  : "global-tran-tab-text_inactive-ui"
+              }`}
+              onClick={() => setActiveHeaderTab("vehicle")}
+            >
+              Vehicle Information
+            </button>
+          </div>
 
-              {renderDateField(
-                "documentDate",
-                "CJO Date",
-                documentDate
-              )}
-
-              <FieldRenderer
-                id="vjeNo"
-                label="VJE No."
-                value={vjeNo || ""}
-                disabled={isFormDisabled}
-                onChange={(value) =>
-                  updateState({ vjeNo: String(value || "").toUpperCase() })
-                }
-              />
-
-              <div className="grid grid-cols-2 gap-2">
+          {/* =====================================================
+              BASIC INFORMATION TAB
+              ===================================================== */}
+          {activeHeaderTab === "header" && (
+            <div className="grid grid-cols-1 gap-4 rounded-lg relative xl:grid-cols-3">
+              {/* COLUMN 1 - DOCUMENT INFORMATION | 4 visual rows */}
+              <div className="global-tran-textbox-group-div-ui">
                 <FieldRenderer
-                  id="custCode"
-                  label="Customer Code"
-                  required
+                  id="branchName"
+                  label="Branch"
                   type="lookup"
-                  value={custCode || ""}
+                  value={branchName || ""}
+                  readOnly
+                  disabled={isFormDisabled || !!documentNo}
+                  lookupDisabled={isFormDisabled || !!documentNo}
+                  onLookup={() => updateState({ branchModalOpen: true })}
+                />
+
+                <FieldRenderer
+                  id="cjoNo"
+                  label="CJO No."
+                  type="lookup"
+                  value={documentNo || ""}
+                  disabled={isFormDisabled}
+                  onChange={(value) =>
+                    updateState({ documentNo: String(value || "").toUpperCase() })
+                  }
+                  onLookup={() => updateState({ showAllTranDocNo: true })}
+                  onBlur={handleDocNoBlur}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleDocNoBlur();
+                    }
+                  }}
+                />
+
+                {renderDateField("documentDate", "CJO Date", documentDate)}
+
+                <FieldRenderer
+                  id="vjeNo"
+                  label="VJE No."
+                  value={vjeNo || ""}
+                  disabled={isFormDisabled}
+                  onChange={(value) =>
+                    updateState({ vjeNo: String(value || "").toUpperCase() })
+                  }
+                />
+              </div>
+
+              {/* COLUMN 2 - CUSTOMER / INSURANCE | 4 visual rows */}
+              <div className="global-tran-textbox-group-div-ui">
+                <div className="grid grid-cols-2 gap-2">
+                  <FieldRenderer
+                    id="custCode"
+                    label="Customer Code"
+                    required
+                    type="lookup"
+                    value={custCode || ""}
+                    readOnly
+                    disabled={isFormDisabled}
+                    lookupDisabled={isFormDisabled}
+                    onLookup={() => updateState({ customerModalOpen: true })}
+                  />
+
+                  <FieldRenderer
+                    id="custName"
+                    label="Customer Name"
+                    value={custName || ""}
+                    disabled
+                    readOnly
+                  />
+                </div>
+
+                <FieldRenderer
+                  id="custType"
+                  label="Customer Type"
+                  value={custType || ""}
+                  disabled={isFormDisabled}
+                  onChange={(value) => updateState({ custType: value })}
+                />
+
+                <FieldRenderer
+                  id="insuranceName"
+                  label="Insurance Co."
+                  value={
+                    insuranceCode
+                      ? `${insuranceCode}${insuranceName ? ` - ${insuranceName}` : ""}`
+                      : insuranceName || ""
+                  }
+                  disabled={isFormDisabled}
+                  onChange={(value) => updateState({ insuranceName: value })}
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <FieldRenderer
+                    id="policyNo"
+                    label="Policy No."
+                    value={policyNo || ""}
+                    disabled={isFormDisabled}
+                    onChange={(value) => updateState({ policyNo: value })}
+                  />
+
+                  <FieldRenderer
+                    id="claimNo"
+                    label="Claim No."
+                    value={claimNo || ""}
+                    disabled={isFormDisabled}
+                    onChange={(value) => updateState({ claimNo: value })}
+                  />
+                </div>
+              </div>
+
+              {/* COLUMN 3 - JOB / TRANSACTION | 4 visual rows */}
+              <div className="global-tran-textbox-group-div-ui">
+                <div className="grid grid-cols-3 gap-2">
+                  {renderDateField("dateStarted", "Date Started", dateStarted)}
+                  {renderDateField("dateDue", "Date Due", dateDue)}
+                  {renderDateField("dateCompleted", "Date Completed", dateCompleted)}
+                </div>
+
+                <FieldRenderer
+                  id="vatCode"
+                  label="VAT Code"
+                  type="lookup"
+                  value={
+                    vatCode
+                      ? `${vatCode}${vatName ? ` - ${vatName}` : ""}`
+                      : ""
+                  }
                   readOnly
                   disabled={isFormDisabled}
                   lookupDisabled={isFormDisabled}
                   onLookup={() =>
                     updateState({
-                      customerModalOpen: true,
+                      vatLookupModalOpen: true,
+                      selectedRowIndex: null,
                     })
                   }
                 />
 
+                <div className="grid grid-cols-2 gap-2">
+                  <FieldRenderer
+                    id="mechanicName"
+                    label="Mechanic"
+                    value={mechanicName || ""}
+                    disabled={isFormDisabled}
+                    onChange={(value) => updateState({ mechanicName: value })}
+                  />
+
+                  <FieldRenderer
+                    id="contractor"
+                    label="Contractor"
+                    value={contractor || ""}
+                    disabled={isFormDisabled}
+                    onChange={(value) => updateState({ contractor: value })}
+                  />
+                </div>
+
                 <FieldRenderer
-                  id="custName"
-                  label="Customer Name"
-                  value={custName || ""}
+                  id="documentStatus"
+                  label="CJO Status"
+                  type="select"
+                  value={documentStatus || "O"}
+                  disabled={isFormDisabled || !documentID}
+                  onChange={(value) => updateState({ documentStatus: value })}
+                  options={[
+                    { value: "O", label: "Open" },
+                    { value: "C", label: "Closed" },
+                    { value: "X", label: "Cancelled" },
+                  ]}
+                />
+              </div>
+
+            </div>
+          )}
+
+          {/* =====================================================
+              VEHICLE INFORMATION TAB
+              Balanced to 3 visual rows per column.
+              ===================================================== */}
+          {activeHeaderTab === "vehicle" && (
+            <div className="grid grid-cols-1 gap-4 rounded-lg relative xl:grid-cols-3">
+              {/* COLUMN 1 - VEHICLE IDENTITY | 3 visual rows */}
+              <div className="global-tran-textbox-group-div-ui">
+                <FieldRenderer
+                  id="plateNo"
+                  label="Plate No."
+                  required
+                  type="lookup"
+                  value={plateNo || ""}
+                  readOnly
+                  disabled={isFormDisabled}
+                  lookupDisabled={
+                    isFormDisabled || state.vehicleOptions.length === 0
+                  }
+                  onLookup={() => updateState({ vehicleModalOpen: true })}
+                />
+
+                <FieldRenderer
+                  id="makeName"
+                  label="Vehicle Make"
+                  value={
+                    makeCode
+                      ? `${makeCode}${makeName ? ` - ${makeName}` : ""}`
+                      : makeName || ""
+                  }
+                  disabled
+                  readOnly
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <FieldRenderer
+                    id="modelName"
+                    label="Vehicle Model"
+                    value={
+                      modelCode
+                        ? `${modelCode}${modelName ? ` - ${modelName}` : ""}`
+                        : modelName || ""
+                    }
+                    disabled
+                    readOnly
+                  />
+
+                  <FieldRenderer
+                    id="typeName"
+                    label="Vehicle Type"
+                    value={
+                      typeCode
+                        ? `${typeCode}${typeName ? ` - ${typeName}` : ""}`
+                        : typeName || ""
+                    }
+                    disabled
+                    readOnly
+                  />
+                </div>
+              </div>
+
+              {/* COLUMN 2 - CLASSIFICATION | 3 visual rows */}
+              <div className="global-tran-textbox-group-div-ui">
+                <FieldRenderer
+                  id="vehClassName"
+                  label="Vehicle Class"
+                  value={
+                    vehClass
+                      ? `${vehClass}${vehClassName ? ` - ${vehClassName}` : ""}`
+                      : vehClassName || ""
+                  }
+                  disabled
+                  readOnly
+                />
+
+                <div className="grid grid-cols-2 gap-2">
+                  <FieldRenderer
+                    id="year"
+                    label="Year"
+                    value={year || ""}
+                    disabled
+                    readOnly
+                  />
+
+                  <FieldRenderer
+                    id="transmission"
+                    label="Transmission"
+                    value={transmission || ""}
+                    disabled
+                    readOnly
+                  />
+                </div>
+
+                <FieldRenderer
+                  id="mvrrNo"
+                  label="MVRR No."
+                  value={mvrrNo || ""}
                   disabled
                   readOnly
                 />
               </div>
 
-              <FieldRenderer
-                id="custType"
-                label="Customer Type"
-                value={custType || ""}
-                disabled={isFormDisabled}
-                onChange={(value) =>
-                  updateState({ custType: value })
-                }
-              />
-
-              <FieldRenderer
-                id="plateNo"
-                label="Plate No."
-                required
-                type="lookup"
-                value={plateNo || ""}
-                readOnly
-                disabled={isFormDisabled}
-                lookupDisabled={
-                  isFormDisabled ||
-                  state.vehicleOptions.length === 0
-                }
-                onLookup={() =>
-                  updateState({
-                    vehicleModalOpen: true,
-                  })
-                }
-              />
-            </div>
-
-            {/* COLUMN 2 - VEHICLE */}
-            <div className="global-tran-textbox-group-div-ui">
-              <FieldRenderer
-                id="makeName"
-                label="Vehicle Make"
-                value={
-                  makeCode
-                    ? `${makeCode}${
-                        makeName ? ` - ${makeName}` : ""
-                      }`
-                    : makeName || ""
-                }
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="modelName"
-                label="Vehicle Model"
-                value={
-                  modelCode
-                    ? `${modelCode}${modelName ? ` - ${modelName}` : ""}`
-                    : modelName || ""
-                }
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="typeName"
-                label="Vehicle Type"
-                value={
-                  typeCode
-                    ? `${typeCode}${typeName ? ` - ${typeName}` : ""}`
-                    : typeName || ""
-                }
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="vehClassName"
-                label="Vehicle Class"
-                value={
-                  vehClass
-                    ? `${vehClass}${
-                        vehClassName
-                          ? ` - ${vehClassName}`
-                          : ""
-                      }`
-                    : vehClassName || ""
-                }
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="year"
-                label="Year"
-                value={year || ""}
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="transmission"
-                label="Transmission"
-                value={transmission || ""}
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="engineNo"
-                label="Engine No."
-                value={engineNo || ""}
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="chassisNo"
-                label="Chassis No."
-                value={chassisNo || ""}
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="motorNo"
-                label="Motor No."
-                value={motorNo || ""}
-                disabled
-                readOnly
-              />
-
-              <FieldRenderer
-                id="mvrrNo"
-                label="MVRR No."
-                value={mvrrNo || ""}
-                disabled
-                readOnly
-              />
-            </div>
-
-            {/* COLUMN 3 - JOB / INSURANCE */}
-            <div className="global-tran-textbox-group-div-ui">
-              <div className="grid grid-cols-3 gap-2">
-                {renderDateField(
-                  "dateStarted",
-                  "Date Started",
-                  dateStarted
-                )}
-
-                {renderDateField(
-                  "dateDue",
-                  "Date Due",
-                  dateDue
-                )}
-
-                {renderDateField(
-                  "dateCompleted",
-                  "Date Completed",
-                  dateCompleted
-                )}
-              </div>
-
-              <FieldRenderer
-                id="insuranceName"
-                label="Insurance Co."
-                value={
-                  insuranceCode
-                    ? `${insuranceCode}${
-                        insuranceName
-                          ? ` - ${insuranceName}`
-                          : ""
-                      }`
-                    : insuranceName || ""
-                }
-                disabled={isFormDisabled}
-                onChange={(value) =>
-                  updateState({
-                    insuranceName: value,
-                  })
-                }
-              />
-
-              <div className="grid grid-cols-2 gap-2">
+              {/* COLUMN 3 - VEHICLE IDENTIFIERS | 3 visual rows */}
+              <div className="global-tran-textbox-group-div-ui">
                 <FieldRenderer
-                  id="policyNo"
-                  label="Policy No."
-                  value={policyNo || ""}
-                  disabled={isFormDisabled}
-                  onChange={(value) =>
-                    updateState({ policyNo: value })
-                  }
+                  id="engineNo"
+                  label="Engine No."
+                  value={engineNo || ""}
+                  disabled
+                  readOnly
                 />
 
                 <FieldRenderer
-                  id="claimNo"
-                  label="Claim No."
-                  value={claimNo || ""}
-                  disabled={isFormDisabled}
-                  onChange={(value) =>
-                    updateState({ claimNo: value })
-                  }
+                  id="chassisNo"
+                  label="Chassis No."
+                  value={chassisNo || ""}
+                  disabled
+                  readOnly
+                />
+
+                <FieldRenderer
+                  id="motorNo"
+                  label="Motor No."
+                  value={motorNo || ""}
+                  disabled
+                  readOnly
                 />
               </div>
-
-              <FieldRenderer
-                id="vatCode"
-                label="VAT Code"
-                type="lookup"
-                value={
-                  vatCode
-                    ? `${vatCode}${
-                        vatName ? ` - ${vatName}` : ""
-                      }`
-                    : ""
-                }
-                readOnly
-                disabled={isFormDisabled}
-                lookupDisabled={isFormDisabled}
-                onLookup={() =>
-                  updateState({
-                    vatLookupModalOpen: true,
-                    selectedRowIndex: null,
-                  })
-                }
-              />
-
-              <FieldRenderer
-                id="mechanicName"
-                label="Mechanic"
-                value={mechanicName || ""}
-                disabled={isFormDisabled}
-                onChange={(value) =>
-                  updateState({
-                    mechanicName: value,
-                  })
-                }
-              />
-
-              <FieldRenderer
-                id="contractor"
-                label="Contractor"
-                value={contractor || ""}
-                disabled={isFormDisabled}
-                onChange={(value) =>
-                  updateState({ contractor: value })
-                }
-              />
-
-              <FieldRenderer
-                id="documentStatus"
-                label="CJO Status"
-                type="select"
-                value={documentStatus || "O"}
-                disabled={isFormDisabled || !documentID}
-                onChange={(value) =>
-                  updateState({
-                    documentStatus: value,
-                  })
-                }
-                options={[
-                  { value: "O", label: "Open" },
-                  { value: "C", label: "Closed" },
-                  { value: "X", label: "Cancelled" },
-                ]}
-              />
             </div>
+          )}
 
-            {/* REMARKS */}
-            <div className="col-span-full">
-              <div className="relative p-2">
-                <textarea
-                  id="particular"
-                  rows={4}
-                  className="peer global-tran-textbox-remarks-ui pt-2"
-                  value={particular || ""}
-                  disabled={isFormDisabled}
-                  onChange={(e) =>
-                    updateState({
-                      particular: e.target.value,
-                    })
-                  }
-                />
-                <label
-                  htmlFor="particular"
-                  className="global-tran-floating-label-remarks"
-                >
-                  Remarks
-                </label>
-              </div>
+          {/* REMARKS - always visible for both Basic and Vehicle Information tabs */}
+          <div className="mt-4">
+            <div className="relative p-2">
+              <textarea
+                id="particular"
+                rows={4}
+                className="peer global-tran-textbox-remarks-ui pt-2"
+                value={particular || ""}
+                disabled={isFormDisabled}
+                onChange={(e) => updateState({ particular: e.target.value })}
+              />
+              <label
+                htmlFor="particular"
+                className="global-tran-floating-label-remarks"
+              >
+                Remarks
+              </label>
             </div>
           </div>
         </div>
 
         {/* =====================================================
-            JOB DETAIL
+            JOB / SERVICE DETAIL
             ===================================================== */}
-        <div className="global-tran-tab-div-ui">
-          <div className="global-tran-tab-nav-ui">
-            <div className="flex flex-row">
-              <span className="global-tran-tab-padding-ui global-tran-tab-text_active-ui">
-                Job Detail
-              </span>
-            </div>
-          </div>
+        {renderStandardDetailSection({
+          title: "Job / Service Detail",
+          rows: serviceDetailRows,
+          totals: serviceTotals,
+          addType: "JOB",
+          codeLabel: "JO Code",
+          descriptionLabel: "Description",
+          referenceLabel: "SVI Reference",
+          showPartClass: false,
+          showCostColumns: false,
+        })}
 
-          <div className="global-tran-table-main-div-ui">
-            <div className="global-tran-table-main-sub-div-ui">
-              <table className="min-w-[1900px] border-separate border-spacing-0">
-                <thead className="global-tran-thead-div-ui">
-                  <tr>
-                    <th className="global-tran-th-ui w-[55px]">
-                      LN
-                    </th>
-                    <th className="global-tran-th-ui w-[110px]">
-                      Job Type
-                    </th>
-                    <th className="global-tran-th-ui w-[150px]">
-                      Item No. / JO Code
-                    </th>
-                    <th className="global-tran-th-ui w-[250px]">
-                      Item / JO Description
-                    </th>
-                    <th className="global-tran-th-ui w-[250px]">
-                      Specification
-                    </th>
-                    <th className="global-tran-th-ui w-[90px]">
-                      UOM
-                    </th>
-                    <th className="global-tran-th-ui w-[130px]">
-                      Condition / Class
-                    </th>
-                    <th className="global-tran-th-ui w-[110px]">
-                      Quantity
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      Unit Price
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      Gross Amount
-                    </th>
-                    <th className="global-tran-th-ui w-[100px]">
-                      VAT Code
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      VAT Amount
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      Net Amount
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      Unit Cost
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      Total Cost
-                    </th>
-                    <th className="global-tran-th-ui w-[120px]">
-                      Net Profit
-                    </th>
-
-                    <th className="global-tran-th-ui w-[160px]">
-                      Reference No.
-                    </th>
-
-                    {!isFormDisabled && (
-                      <th className="global-tran-th-ui sticky right-0 z-10 w-[90px] bg-blue-100 dark:bg-blue-900">
-                        Actions
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {detailRows.map((row, index) => (
-                    <tr
-                      key={index}
-                      className="global-tran-tr-ui"
-                    >
-                      <td className="global-tran-td-ui text-center">
-                        {index + 1}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        <select
-                          className="w-full global-tran-td-inputclass-ui"
-                          value={row.joType || "PART"}
-                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
-                          onChange={(e) =>
-                            updateDetailRow(
-                              index,
-                              "joType",
-                              e.target.value,
-                              false
-                            )
-                          }
-                        >
-                          <option value="PART">Part</option>
-                          <option value="JOB">Job / Service</option>
-                        </select>
-                      </td>
-
-                      <td className="global-tran-td-ui relative">
-                        <div className="flex items-center">
-                          <input
-                            className="w-full global-tran-td-inputclass-ui pr-7"
-                            value={row.itemNo || ""}
-                            readOnly
-                          />
-
-                          {!isFormDisabled && !isCJODetailRowLocked(row) && (
-                            <FontAwesomeIcon
-                              icon={faMagnifyingGlass}
-                              className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
-                              onClick={() =>
-                                openItemLookup(index)
-                              }
-                            />
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        <input
-                          className="w-full global-tran-td-inputclass-ui"
-                          value={row.itemDesc || ""}
-                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
-                          onChange={(e) =>
-                            updateDetailRow(
-                              index,
-                              "itemDesc",
-                              e.target.value,
-                              false
-                            )
-                          }
-                        />
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        <input
-                          className="w-full global-tran-td-inputclass-ui"
-                          value={row.specs || ""}
-                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
-                          onChange={(e) =>
-                            updateDetailRow(
-                              index,
-                              "specs",
-                              e.target.value,
-                              false
-                            )
-                          }
-                        />
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        <input
-                          className="w-full global-tran-td-inputclass-ui text-center"
-                          value={row.uomCode || ""}
-                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
-                          onChange={(e) =>
-                            updateDetailRow(
-                              index,
-                              "uomCode",
-                              e.target.value,
-                              false
-                            )
-                          }
-                        />
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        <input
-                          className="w-full global-tran-td-inputclass-ui"
-                          value={row.partClassCode || ""}
-                          disabled={isFormDisabled || isCJODetailRowLocked(row)}
-                          onChange={(e) =>
-                            updateDetailRow(
-                              index,
-                              "partClassCode",
-                              e.target.value,
-                              false
-                            )
-                          }
-                        />
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "quantity",
-                          6
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "sellPrice",
-                          2
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "grossAmt",
-                          2,
-                          true
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui relative">
-                        <div className="flex items-center">
-                          <input
-                            className="w-full global-tran-td-inputclass-ui pr-7 text-center"
-                            value={row.vatCode || ""}
-                            readOnly
-                          />
-
-                          {!isFormDisabled && !isCJODetailRowLocked(row) && (
-                            <FontAwesomeIcon
-                              icon={faMagnifyingGlass}
-                              className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
-                              onClick={() =>
-                                updateState({
-                                  selectedRowIndex: index,
-                                  vatLookupModalOpen: true,
-                                })
-                              }
-                            />
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "vatAmt",
-                          2,
-                          true
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "netAmt",
-                          2,
-                          true
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "unitCost",
-                          6
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "totCost",
-                          2,
-                          true
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        {amountInput(
-                          row,
-                          index,
-                          "netProfit",
-                          2,
-                          true
-                        )}
-                      </td>
-
-                      <td className="global-tran-td-ui">
-                        <input
-                          className="w-full global-tran-td-inputclass-ui text-center"
-                          value={
-                            ["JOB", "SERVICE"].includes(
-                              String(row.joType || "").trim().toUpperCase()
-                            )
-                              ? (row.sviNo || "")
-                              : (row.issuanceNo || row.fgisNo || row.insSiNo || "")
-                          }
-                          readOnly
-                          disabled
-                        />
-                      </td>
-
-                      {!isFormDisabled && (
-                        <td className="global-tran-td-ui sticky right-0 bg-white text-center dark:bg-black">
-                          <div className="flex justify-center gap-1">
-                            <button
-                              type="button"
-                              className="global-tran-td-button-add-ui disabled:opacity-40 disabled:cursor-not-allowed"
-                              disabled={isCJODetailRowLocked(row)}
-                              onClick={() =>
-                                addDetailRow(index)
-                              }
-                            >
-                              <FontAwesomeIcon icon={faPlus} />
-                            </button>
-
-                            <button
-                              type="button"
-                              className="global-tran-td-button-delete-ui disabled:opacity-40 disabled:cursor-not-allowed"
-                              disabled={isCJODetailRowLocked(row)}
-                              onClick={() =>
-                                deleteDetailRow(index)
-                              }
-                            >
-                              <FontAwesomeIcon
-                                icon={faTrashAlt}
-                              />
-                            </button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="global-tran-tab-footer-main-div-ui">
-            <div className="global-tran-tab-footer-button-div-ui">
-              <button
-                type="button"
-                disabled={isFormDisabled}
-                className="global-tran-tab-footer-button-add-ui"
-                onClick={() => addDetailRow()}
-              >
-                <FontAwesomeIcon
-                  icon={faPlus}
-                  className="mr-2"
-                />
-                Add
-              </button>
-            </div>
-
-            <div className="global-tran-tab-footer-total-main-div-ui grid grid-cols-[auto_auto] gap-1">
-              <div className="global-tran-tab-footer-total-label-ui">
-                Gross Amount:
-              </div>
-              <div className="global-tran-tab-footer-total-value-ui">
-                {totals.gross}
-              </div>
-
-              <div className="global-tran-tab-footer-total-label-ui">
-                VAT Amount:
-              </div>
-              <div className="global-tran-tab-footer-total-value-ui">
-                {totals.vat}
-              </div>
-
-              <div className="global-tran-tab-footer-total-label-ui">
-                Net Amount:
-              </div>
-              <div className="global-tran-tab-footer-total-value-ui">
-                {totals.net}
-              </div>
-
-              <div className="global-tran-tab-footer-total-label-ui">
-                Total Cost:
-              </div>
-              <div className="global-tran-tab-footer-total-value-ui">
-                {totals.cost}
-              </div>
-
-              <div className="global-tran-tab-footer-total-label-ui">
-                Net Profit:
-              </div>
-              <div className="global-tran-tab-footer-total-value-ui">
-                {totals.profit}
-              </div>
-            </div>
-          </div>
-        </div>
+        {/* =====================================================
+            PARTS DETAIL
+            ===================================================== */}
+        {renderStandardDetailSection({
+          title: "Parts Detail",
+          rows: partDetailRows,
+          totals: partTotals,
+          addType: "PART",
+          codeLabel: "Item No.",
+          descriptionLabel: "Item Description",
+          referenceLabel: "FGIS Reference",
+          showPartClass: false,
+          showSalesColumns: false,
+          showCostColumns: true,
+          showProfitColumn: false,
+          showQuantityTotal: true,
+          showStockColumns: true,
+        })}
       </div>
 
       {topTab === "history" && (
@@ -2396,18 +2629,23 @@ const CJO = () => {
       )}
 
       {state.itemLookupModalOpen && (
-        <ItemMastLookupModal
+        <SearchGlobalLookupv1
           isOpen={state.itemLookupModalOpen}
-          endpoint={state.itemLookupEndPoint}
-          docType={state.itemLookupDocType}
-          customParam="ActiveAll"
-          enableMultiSelect={false}
+          data={state.fgLocationBalanceRows}
+          endpoint={state.fgLocationBalanceHeader}
+          title="FG Location Balance"
+          btnCaption="Get Selected Items"
+          stockLayers="FG"
+          singleSelect={false}
+          preferenceKey="CJO_FG_LocationBalance"
+          exportFileName="CJO FG Location Balance"
           onClose={handleItemSelect}
-          onGetSelectedItems={handleItemSelect}
           onCancel={() =>
             updateState({
               itemLookupModalOpen: false,
               selectedRowIndex: null,
+              fgLocationBalanceRows: [],
+              fgLocationBalanceHeader: [],
             })
           }
         />

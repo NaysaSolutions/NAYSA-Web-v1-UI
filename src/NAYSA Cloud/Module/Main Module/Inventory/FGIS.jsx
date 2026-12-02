@@ -1634,10 +1634,68 @@ useEffect(() => {
       });
 
       const rows = parseLookupResultRows(response);
+
+      const targetUniqueKey = String(
+        getFirstValue(item.stockUniqueKey, item.uniqueKey, item.unique_key, item.STOCK_UNIQUE_KEY)
+      ).trim();
+      const targetWhouse = String(
+        getFirstValue(item.whouseCode, item.whCode, item.WH_CODE, item.WHOUSE_CODE)
+      ).trim();
+      const targetLoc = String(
+        getFirstValue(item.locCode, item.locationCode, item.LOC_CODE)
+      ).trim();
+      const targetLot = String(getFirstValue(item.lotNo, item.LOT_NO)).trim();
+      const targetQstat = String(
+        getFirstValue(item.qstatCode, item.itemStat, item.QSTAT_CODE)
+      ).trim();
+      const targetBbDate = formatDateOnly(
+        getFirstValue(item.bbDate, item.BB_DATE)
+      );
+
+      const getRowItemCode = (row) =>
+        String(
+          getFirstValue(
+            row.itemCode, row.ITEM_CODE, row.item_code,
+            row.rmCode, row.RM_CODE, row.msCode, row.MS_CODE, row.fgCode, row.FG_CODE
+          )
+        ).trim();
+
+      const exactUniqueKeyRow = targetUniqueKey
+        ? rows.find((row) =>
+            String(
+              getFirstValue(row.uniqueKey, row.unique_key, row.STOCK_UNIQUE_KEY, row.controlNo)
+            ).trim() === targetUniqueKey
+          )
+        : null;
+
+      const exactLayerRow = rows.find((row) => {
+        if (getRowItemCode(row) !== itemCode) return false;
+
+        const rowWhouse = String(
+          getFirstValue(row.whouseCode, row.whCode, row.WH_CODE, row.WHOUSE_CODE)
+        ).trim();
+        const rowLoc = String(
+          getFirstValue(row.locCode, row.locationCode, row.LOC_CODE)
+        ).trim();
+        const rowLot = String(getFirstValue(row.lotNo, row.LOT_NO)).trim();
+        const rowQstat = String(
+          getFirstValue(row.qstatCode, row.itemStat, row.QSTAT_CODE, row.qualityStatus)
+        ).trim();
+        const rowBbDate = formatDateOnly(getFirstValue(row.bbDate, row.BB_DATE));
+
+        return (
+          (!targetWhouse || rowWhouse === targetWhouse) &&
+          (!targetLoc || rowLoc === targetLoc) &&
+          (!targetLot || rowLot === targetLot) &&
+          (!targetQstat || rowQstat === targetQstat) &&
+          (!targetBbDate || rowBbDate === targetBbDate)
+        );
+      });
+
       return (
-        rows.find((row) =>
-          String(getFirstValue(row.itemCode, row.ITEM_CODE, row.item_code, row.rmCode, row.RM_CODE, row.msCode, row.MS_CODE, row.fgCode, row.FG_CODE)).trim() === itemCode
-        ) ||
+        exactUniqueKeyRow ||
+        exactLayerRow ||
+        rows.find((row) => getRowItemCode(row) === itemCode) ||
         rows[0] ||
         {}
       );
@@ -3128,15 +3186,6 @@ useEffect(() => {
       return;
     }
 
-    if (!state.WHcode || !state.locCode) {
-      Swal.fire({
-        icon: "info",
-        title: "Warehouse / Location Required",
-        text: "Please select Warehouse and Location before selecting a CJO.",
-      });
-      return;
-    }
-
     updateState({ isLoading: true });
     try {
       const response = await postRequest("getFGISCJO", {
@@ -3199,12 +3248,20 @@ useEffect(() => {
           ...part,
           itemCode: getFirstValue(part.itemCode, part.itemNo, part.ITEM_CODE, part.ITEM_NO),
           invType: "FG",
-          whouseCode: state.WHcode,
-          locCode: state.locCode,
+          whouseCode: getFirstValue(part.whouseCode, part.whCode, state.WHcode),
+          locCode: getFirstValue(part.locCode, part.locationCode, state.locCode),
+          lotNo: getFirstValue(part.lotNo, part.LOT_NO),
+          bbDate: getFirstValue(part.bbDate, part.BB_DATE),
+          qstatCode: getFirstValue(part.qstatCode, part.itemStat, part.QSTAT_CODE),
+          stockUniqueKey: getFirstValue(part.stockUniqueKey, part.uniqueKey, part.STOCK_UNIQUE_KEY),
         });
 
         const stockQty = parseFormattedNumber(
-          getFirstValue(inventoryRow.qtyHand, inventoryRow.qtyOnHand, inventoryRow.QTY_HAND, inventoryRow.QTY_ON_HAND, 0)
+          getFirstValue(
+            inventoryRow.qtyHand, inventoryRow.qtyOnHand, inventoryRow.QTY_HAND, inventoryRow.QTY_ON_HAND,
+            part.cjoQtyOnHand, part.qtyOnHand, part.QTY_ONHAND,
+            0
+          )
         ) || 0;
         const issueQty = Math.min(remainingQty, stockQty);
         const inventoryUnitCost =
@@ -3227,8 +3284,15 @@ useEffect(() => {
           itemAmount: formatNumber(issueQty * unitCost, 2),
           qtyHand: formatNumber(stockQty, 6),
           qtyOnHand: formatNumber(stockQty, 6),
-          whouseCode: getFirstValue(inventoryRow.whouseCode, inventoryRow.whCode, state.WHcode),
-          locCode: getFirstValue(inventoryRow.locCode, state.locCode),
+          whouseCode: getFirstValue(part.whouseCode, part.whCode, inventoryRow.whouseCode, inventoryRow.whCode, state.WHcode),
+          whouseName: getFirstValue(part.whouseName, inventoryRow.whouseName, inventoryRow.whName, state.WHname),
+          locCode: getFirstValue(part.locCode, part.locationCode, inventoryRow.locCode, state.locCode),
+          locName: getFirstValue(part.locName, inventoryRow.locName, inventoryRow.locationName, state.locName),
+          lotNo: getFirstValue(part.lotNo, inventoryRow.lotNo, inventoryRow.LOT_NO),
+          bbDate: formatDateOnly(getFirstValue(part.bbDate, inventoryRow.bbDate, inventoryRow.BB_DATE)),
+          qstatCode: getFirstValue(part.qstatCode, part.itemStat, inventoryRow.qstatCode, inventoryRow.itemStat, inventoryRow.QSTAT_CODE),
+          itemStat: getFirstValue(part.qstatCode, part.itemStat, inventoryRow.qstatCode, inventoryRow.itemStat, inventoryRow.QSTAT_CODE),
+          uniqueKey: getFirstValue(part.stockUniqueKey, part.uniqueKey, inventoryRow.uniqueKey, inventoryRow.unique_key),
           rcCode: state.rcCode || "",
           cjoId: getFirstValue(part.cjoId, cjoHeader.cjoId, selected.cjoId),
           cjoLineNo: getFirstValue(part.cjoLineNo, part.lnNo, part.lineNo),
@@ -3250,12 +3314,18 @@ useEffect(() => {
       );
 
       updateTotalsDisplay(totalQty);
+
+      const firstStockRow = usableRows[0] || {};
       updateState({
         cjoId: getFirstValue(cjoHeader.cjoId, selected.cjoId, selected.groupId),
         cjoNo: getFirstValue(cjoHeader.cjoNo, selected.cjoNo),
         cjoCustCode: getFirstValue(cjoHeader.custCode, selected.custCode),
         cjoCustName: getFirstValue(cjoHeader.custName, selected.custName),
         cjoPlateNo: getFirstValue(cjoHeader.plateNo, selected.plateNo),
+        WHcode: getFirstValue(firstStockRow.whouseCode, state.WHcode),
+        WHname: getFirstValue(firstStockRow.whouseName, firstStockRow.whouseCode, state.WHname),
+        locCode: getFirstValue(firstStockRow.locCode, state.locCode),
+        locName: getFirstValue(firstStockRow.locName, firstStockRow.locCode, state.locName),
         custCode: getFirstValue(cjoHeader.custCode, selected.custCode),
         custName: getFirstValue(cjoHeader.custName, selected.custName),
         isOpenReferenceCJO: true,
