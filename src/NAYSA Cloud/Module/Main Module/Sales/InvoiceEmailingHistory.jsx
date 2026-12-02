@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCalendarAlt,
+  faCircleCheck,
+  faCircleExclamation,
+  faPrint,
   faMagnifyingGlass,
   faRotateRight,
   faUndo,
@@ -25,9 +28,9 @@ const API_ENDPOINT = "iesHistory";
 const COLUMN_CONFIG_ENDPOINT = "iesHistory";
 
 const historyTabs = [
-  { key: "history", label: "History" },
-  { key: "failed", label: "Failed" },
-  { key: "completed", label: "Completed" },
+  { key: "history", label: "History", icon: faPrint },
+  { key: "failed", label: "Failed", icon: faCircleExclamation },
+  { key: "completed", label: "Completed", icon: faCircleCheck },
 ];
 
 const isFailedDelivery = (row) => ["FAILED", "UNKNOWN"].includes(row.deliveryState)
@@ -459,16 +462,23 @@ export default function InvoiceQueuingHistory() {
         </div>
 
         <div className="global-tran-tab-div-ui">
-          <div className="global-tran-tab-nav-ui">
-            <div className="flex flex-row">
-              {historyTabs.map(({ key, label }) => (
-                <button key={key} type="button" aria-pressed={historyTab === key}
-                  onClick={() => setHistoryTab(key)}
-                  className={`global-tran-tab-padding-ui ${historyTab === key ? "global-tran-tab-text_active-ui" : "global-tran-tab-text_inactive-ui"}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-1 border-b border-slate-200 px-3 pt-3">
+            {historyTabs.map(({ key, label, icon }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={historyTab === key}
+                onClick={() => setHistoryTab(key)}
+                className={`inline-flex h-9 items-center justify-center gap-2 rounded-t-md border px-4 text-[12px] font-bold transition ${
+                  historyTab === key
+                    ? "border-slate-200 border-b-white bg-white text-blue-700 shadow-sm"
+                    : "border-transparent bg-slate-100 text-slate-600 hover:border-slate-200 hover:bg-white hover:text-blue-700"
+                }`}
+              >
+                <FontAwesomeIcon icon={icon} className="text-[12px]" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
 
           <div className="global-tran-table-main-div-ui">
