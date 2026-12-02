@@ -541,12 +541,32 @@ export const useHandlePostTran = async (
     const { data: res } = await apiClient.post("/finalize"+docCode, payload);
 
     if (res?.success) {
-      const postedSummary = res?.data?.[0]?.result ?? "No summary returned.";
-      useSwalValidationAlert({
-        icon: "info",
-        title: "Posting Summary",
-        message: postedSummary,
-      });
+      const deliveries = Array.isArray(res.esrsDeliveries) ? res.esrsDeliveries : [];
+      const hasDeliveryIssue = deliveries.some(({ state }) =>
+        ["FAILED", "UNKNOWN", "REMOTE_ACCEPTED", "DEFERRED", "NOT_CLAIMED"].includes(state)
+      );
+      const deliverySummary = deliveries.map(({ deliveryId, state, error }) =>
+        [deliveryId == null ? null : `Delivery ${deliveryId}`, state, error].filter(Boolean).join(" - ")
+      ).join("\n");
+      const postedSummary = res?.data?.[0]?.result || [
+        "No posting summary returned.",
+        deliverySummary && `ESRS Transmission\n${deliverySummary}`,
+      ].filter(Boolean).join("\n\n");
+
+      if (hasDeliveryIssue) {
+        // Keep technical details visible until acknowledged, and render as plain text.
+        Swal.fire({
+          icon: "warning",
+          title: "Posting Summary",
+          text: postedSummary,
+          didOpen: (popup) => {
+            const content = popup.querySelector(".swal2-html-container");
+            if (content) content.style.whiteSpace = "pre-wrap";
+          },
+        });
+      } else {
+        useSwalValidationAlert({ icon: "info", title: "Posting Summary", message: postedSummary });
+      }
       onClose?.();
       return { success: true, data: res?.data, message: postedSummary };
     }

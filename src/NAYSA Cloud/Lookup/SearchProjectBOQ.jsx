@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEraser, faSearch, faSort, faSpinner, faSyncAlt, faTimes } from "@fortawesome/free-solid-svg-icons";
 
 import { apiClient } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
-import { formatNumber } from "@/NAYSA Cloud/Global/behavior.jsx";
+import { formatNumber, useSwalErrorAlert as showErrorAlert } from "@/NAYSA Cloud/Global/behavior.jsx";
 import { useformatToDatev2 } from "@/NAYSA Cloud/Global/dates.js";
 
 const columns = [
@@ -40,9 +40,10 @@ const SearchProjectBOQ = ({ isOpen, branchCode, onClose, source = "MR" }) => {
   const [filters, setFilters] = useState(emptyFilters);
   const [sortConfig, setSortConfig] = useState({ key: "boqNo", direction: "desc" });
   const debouncedFilters = useDebounce(filters, 300);
+  const emptyAlertShown = useRef(false);
   const hasActiveFilters = Object.values(filters).some(Boolean);
 
-  const { data: rows = [], isLoading, isFetching, refetch } = useQuery({
+  const { data: rows = [], isLoading, isFetching, isSuccess, isPlaceholderData, refetch } = useQuery({
     queryKey: ["lookupOpenPRJBOQ", branchCode, source],
     queryFn: async () => {
       const response = source === "PR"
@@ -55,6 +56,19 @@ const SearchProjectBOQ = ({ isOpen, branchCode, onClose, source = "MR" }) => {
     staleTime: source === "PR" ? 0 : 1000 * 60,
     placeholderData: keepPreviousData,
   });
+
+  const isEmptyPRLookup = source === "PR" && isOpen && isSuccess && !isFetching
+    && !isPlaceholderData && rows.length === 0;
+
+  useEffect(() => {
+    if (!isOpen) {
+      emptyAlertShown.current = false;
+    } else if (isEmptyPRLookup && !emptyAlertShown.current) {
+      emptyAlertShown.current = true;
+      onClose(null);
+      showErrorAlert("No Records Found", "No open Bill of Quantity records found for this branch.");
+    }
+  }, [isOpen, isEmptyPRLookup, onClose]);
 
   const filteredRows = useMemo(() => {
     const result = rows.filter((row) => columns.every((column) =>
@@ -71,7 +85,7 @@ const SearchProjectBOQ = ({ isOpen, branchCode, onClose, source = "MR" }) => {
     direction: current.key === key && current.direction === "asc" ? "desc" : "asc",
   }));
 
-  if (!isOpen) return null;
+  if (!isOpen || isEmptyPRLookup) return null;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 animate-fade-in">

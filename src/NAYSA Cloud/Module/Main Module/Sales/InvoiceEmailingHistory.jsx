@@ -24,6 +24,23 @@ import {
 const API_ENDPOINT = "iesHistory";
 const COLUMN_CONFIG_ENDPOINT = "iesHistory";
 
+const historyTabs = [
+  { key: "history", label: "History" },
+  { key: "failed", label: "Failed" },
+  { key: "completed", label: "Completed" },
+];
+
+const isFailedDelivery = (row) => ["FAILED", "UNKNOWN"].includes(row.deliveryState)
+  || (row.deliveryState === "REMOTE_ACCEPTED" && Boolean(row.deliveryError));
+
+const failedColumns = [
+  { key: "deliveryState", label: "Delivery Status", width: 125, renderType: "text" },
+  { key: "deliveryError", label: "Technical Error", width: 370, renderType: "text" },
+  { key: "deliveryUpdatedAt", label: "Last Update (UTC)", width: 190, renderType: "text",
+    render: (row) => row.deliveryUpdatedAt?.replace("T", " ").replace(/(\.\d+)?Z$/, "") || "" },
+  { key: "deliveryRequestedBy", label: "Requested By", width: 140, renderType: "text" },
+];
+
 const formatDateInput = (date) => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -43,6 +60,7 @@ const getDefaultDates = () => {
 
 export default function InvoiceQueuingHistory() {
   const defaults = getDefaultDates();
+  const [historyTab, setHistoryTab] = useState("history");
   const tableRef = useRef(null);
   const loadedColumnsRef = useRef(false);
 
@@ -80,6 +98,12 @@ export default function InvoiceQueuingHistory() {
     isLoading,
     showSpinner,
   } = state;
+
+  const visibleRows = historyTab === "failed" ? rows.filter(isFailedDelivery)
+    : historyTab === "completed" ? rows.filter((row) =>
+        !isFailedDelivery(row) && (row.deliveryState === "TRANSMITTED" || Boolean(row.iesTransmittedDate)))
+    : rows;
+  const visibleColumns = historyTab === "failed" ? [...columns, ...failedColumns] : columns;
 
   useEffect(() => {
     let timer;
@@ -152,6 +176,7 @@ export default function InvoiceQueuingHistory() {
     try {
       const response = await apiClient.get(API_ENDPOINT, {
         params: {
+          mode: "deliveryHistory",
           json_data: JSON.stringify({
             json_data: {
               startDate: startDate || "",
@@ -233,6 +258,11 @@ export default function InvoiceQueuingHistory() {
   }, []);
 
   const handleResend = useCallback(async (row) => {
+    if (row.deliveryState === "UNKNOWN") {
+      await Swal.fire("Delivery outcome unknown", "Verify the receiver outcome before queuing this invoice again.", "warning");
+      return;
+    }
+
     const documentType = String(row?.documentType || "").trim().toUpperCase();
     const selectedBranchCode = String(row?.branchCode || "").trim();
     const groupId = String(row?.groupId || "").trim();
@@ -431,17 +461,22 @@ export default function InvoiceQueuingHistory() {
         <div className="global-tran-tab-div-ui">
           <div className="global-tran-tab-nav-ui">
             <div className="flex flex-row">
-              <button className="global-tran-tab-padding-ui global-tran-tab-text_active-ui">
-                History
-              </button>
+              {historyTabs.map(({ key, label }) => (
+                <button key={key} type="button" aria-pressed={historyTab === key}
+                  onClick={() => setHistoryTab(key)}
+                  className={`global-tran-tab-padding-ui ${historyTab === key ? "global-tran-tab-text_active-ui" : "global-tran-tab-text_inactive-ui"}`}>
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="global-tran-table-main-div-ui">
             <SearchGlobalReportTable
+              key={historyTab}
               ref={tableRef}
-              columns={columns}
-              data={rows}
+              columns={visibleColumns}
+              data={visibleRows}
               itemsPerPage={50}
               docType="Invoice Queuing History"
               rightActionLabel="View"
