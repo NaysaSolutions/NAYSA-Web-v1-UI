@@ -1,3 +1,4 @@
+import Swal from "sweetalert2";
 import DocumentStatusTrigger from "@/NAYSA Cloud/Approval/DocumentStatusTrigger.jsx";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -1432,6 +1433,46 @@ const CJO = () => {
     [branchCode, getAllTopVatRow, updateState]
   );
 
+  const [isNotifying, setIsNotifying] = useState(false);
+  const canNotify = Boolean(documentID) && documentStatus === "O";
+
+  const handleNotify = async () => {
+    if (!canNotify || isNotifying) return;
+
+    setIsNotifying(true);
+    try {
+      const { data } = await apiClient.post("/notifyCJO", { cjoId: documentID });
+      const count = Number(data?.recipientCount ?? 0);
+      if (count > 0) {
+        const recipients = Array.isArray(data.recipients) ? data.recipients : [];
+        const names = recipients.map(({ userName, email }) =>
+          `${userName || "Name unavailable"} - ${email || "No registered email"}`
+        );
+        await Swal.fire({
+          toast: true,
+          position: "top-end",
+          icon: "success",
+          title: `CJO notification sent to ${count} user(s)`,
+          text: names.join("\n"),
+          showConfirmButton: false,
+          showCloseButton: true,
+          timer: 6000,
+          timerProgressBar: true,
+          didOpen: () => {
+            const content = Swal.getHtmlContainer();
+            if (content) content.style.whiteSpace = "pre-line";
+          },
+        });
+      } else {
+        await useSwalInfoAlert("CJO", data?.errorMsg || "No eligible users found for this branch.");
+      }
+    } catch (error) {
+      await useSwalErrorAlert("CJO", error?.response?.data?.errorMsg || "Unable to notify CJO users.");
+    } finally {
+      setIsNotifying(false);
+    }
+  };
+
   const handleSave = async () => {
     if (isFormDisabled || state.isLoading) return;
     if (!(await validateSave())) return;
@@ -2154,7 +2195,9 @@ const CJO = () => {
           isCancelDisabled={!documentNo || isDocumentLocked}
           isAttachDisabled
           isPrintDisabled
-          isNotifyDisabled
+          showNotify={topTab === "details" && canNotify}
+          onNotify={handleNotify}
+          isNotifyDisabled={isNotifying || state.isLoading}
         />
       </div>
 
