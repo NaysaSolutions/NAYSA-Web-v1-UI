@@ -50,7 +50,7 @@ export function broadcast(type, payload = {}) {
 export const http = axios.create({
   baseURL: API_ROOT,
   withCredentials: true,
-  timeout: 20000,
+  timeout: 60000,
   headers: { Accept: "application/json" },
   xsrfCookieName: "XSRF-TOKEN",
   xsrfHeaderName: "X-XSRF-TOKEN",
