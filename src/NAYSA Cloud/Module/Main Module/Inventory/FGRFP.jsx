@@ -239,8 +239,8 @@ const isViewDocumentUrl = isViewDocument;
       rr_date: new Date().toISOString().split("T")[0], // PR Date
     },
 
-    branchCode: "HO",
-    branchName: "Head Office",
+    branchCode: currentUserRow?.branchCode,
+    branchName: currentUserRow?.branchName,
 
     // Responsibility Center / Requesting Dept
     // Responsibility Center / Requesting Dept
@@ -1961,8 +1961,9 @@ if (shouldAutoGenerateGLOnSave) {
       // ======================
       header: { rr_date: today },
 
-      branchCode: "HO",
-      branchName: "Head Office",
+      branchCode: currentUserRow?.branchCode||"",
+      branchName: currentUserRow?.branchName||"",
+
       cutoffCode: "",
       poNo: "",
 
