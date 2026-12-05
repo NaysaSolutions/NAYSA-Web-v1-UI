@@ -90,6 +90,7 @@ const SearchGlobalReportTable = forwardRef(
       tableSize = "Full",
       onMobileRowOpen,
       docType = "Report",
+      title = "",
       autoFit = false,
       pagination = false,
       autoFillGrid = false,
@@ -103,6 +104,19 @@ const SearchGlobalReportTable = forwardRef(
 
     const [isMobile, setIsMobile] = useState(false);
     const [isMaximized, setIsMaximized] = useState(false);
+    const maximizedLabel = useMemo(() => {
+      if (typeof title === "string" && title.trim()) return title.trim();
+      if (
+        typeof docType === "string" &&
+        docType.trim() &&
+        docType.trim().toLowerCase() !== "report"
+      ) {
+        return docType.trim();
+      }
+      const pageTitle =
+        typeof document !== "undefined" ? (document.title || "").trim() : "";
+      return pageTitle || "Report";
+    }, [title, docType, isMaximized]);
     useEffect(() => {
       if (!isMaximized) return undefined;
       const onKey = (e) => e.key === "Escape" && setIsMaximized(false);
@@ -2283,7 +2297,43 @@ const SearchGlobalReportTable = forwardRef(
       </div>
     );
     return isMaximized
-      ? createPortal(<div className="fixed inset-0 z-[9999] flex flex-col bg-white p-3">{tableView}</div>, document.body)
+      ? createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-1.5 backdrop-blur-[1px] transition-all sm:p-2.5"
+            onClick={() => setIsMaximized(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={maximizedLabel}
+              className="flex h-[97dvh] w-[98vw] max-w-none flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3 shadow-2xl transition-all duration-200 dark:border-slate-700 dark:bg-slate-900"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-2 flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 pb-2 dark:border-slate-700/80">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="h-4 w-1 shrink-0 rounded-full bg-blue-600"
+                    aria-hidden="true"
+                  />
+                  <h2 className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    {maximizedLabel}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMaximized(false)}
+                  title="Restore (Esc)"
+                  aria-label="Restore table"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <FontAwesomeIcon icon={faTimes} className="text-xs" />
+                </button>
+              </div>
+              {tableView}
+            </div>
+          </div>,
+          document.body,
+        )
       : tableView;
   },
 );

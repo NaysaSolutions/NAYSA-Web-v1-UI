@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { NavLink } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { fetchData } from "@/NAYSA Cloud/Configuration/BaseURL";
+import { GripVertical } from "lucide-react";
+import { apiClient, fetchData } from "@/NAYSA Cloud/Configuration/BaseURL";
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import {
   FiChevronDown,
@@ -22,12 +24,16 @@ import {
   FiSearch,
   FiCheckCircle,
   FiLayers,
+  FiStar,
+  FiExternalLink,
+  FiTrash2,
 } from "react-icons/fi";
 
 export const SIDEBAR_PINNED_KEY = "naysa_sidebar_pinned";
 export const SIDEBAR_OPEN_KEYS = "naysa_sidebar_open_keys";
 export const SIDEBAR_SCROLL_TOP = "naysa_sidebar_scroll_top";
 
+const FAVORITES_MENU_KEY = "__favorites__";
 const THEME_STORAGE_KEY = "theme";
 const THEME_CHANGE_EVENT = "naysa-theme-change";
 
@@ -140,6 +146,41 @@ const collectMenuKeys = (items = [], parentKey = "") =>
     return [key, ...collectMenuKeys(item.subMenu, key)];
   });
 
+const collectPageLeafMap = (items = [], map = new Map()) => {
+  items.forEach((item) => {
+    if (!item) return;
+    if (Array.isArray(item.subMenu) && item.subMenu.length > 0) {
+      collectPageLeafMap(item.subMenu, map);
+      return;
+    }
+    if (item.isModal) return;
+    const path = getMenuItemPath(item);
+    if (path && path !== "#" && !map.has(path)) {
+      map.set(path, { ...item, resolvedPath: path });
+    }
+  });
+  return map;
+};
+
+const getFavoritesStorageKey = (userCode) => {
+  const companyCode =
+    localStorage.getItem("companyCode") ||
+    sessionStorage.getItem("companyCode") ||
+    "default";
+  return `naysa_sidebar_favorites_${companyCode}_${userCode || "guest"}`;
+};
+
+const readStoredFavorites = (storageKey) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((v) => typeof v === "string" && v && v !== "#")
+      : [];
+  } catch {
+    return [];
+  }
+};
+
 const MenuItem = ({
   item,
   itemKey,
@@ -149,6 +190,8 @@ const MenuItem = ({
   onToggleMenu,
   onNavigate,
   onOpenModal,
+  favoritePathSet,
+  onOpenContextMenu,
 }) => {
   const [isVisible, setIsVisible] = useState(true);
 
@@ -296,6 +339,8 @@ const MenuItem = ({
                     onToggleMenu={onToggleMenu}
                     onNavigate={onNavigate}
                     onOpenModal={onOpenModal}
+                    favoritePathSet={favoritePathSet}
+                    onOpenContextMenu={onOpenContextMenu}
                   />
                 </div>
               ))}
@@ -324,16 +369,32 @@ const MenuItem = ({
     );
   }
 
+  const resolvedPath = getMenuItemPath(item);
+  const isFavorited = favoritePathSet?.has(resolvedPath);
+
   return (
     <li className="mb-1">
       <NavLink
-        to={getMenuItemPath(item)}
+        to={resolvedPath}
         state={{ permissionType: item?.permissionType }}
         onClick={() => {
           onNavigate?.();
           if (item?.onOpenModal) {
             onOpenModal?.(item);
           }
+        }}
+        onContextMenu={(event) => {
+          if (!resolvedPath || resolvedPath === "#") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenContextMenu?.({
+            x: event.clientX,
+            y: event.clientY,
+            path: resolvedPath,
+            name: itemName,
+            source: "menu",
+            isFavorited: Boolean(isFavorited),
+          });
         }}
         className={({ isActive }) =>
           `${rowBase} ${isActive ? activeBg : ""} ${
@@ -342,16 +403,24 @@ const MenuItem = ({
         }
       >
         {({ isActive }) => (
-          <div className="flex items-center justify-between w-full min-w-0">
+          <div className="flex items-center justify-between w-full min-w-0 pr-1">
             <span
               className={`absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-blue-500 transition-all duration-300 ${
                 isActive ? "opacity-100 scale-y-100" : "opacity-0 scale-y-50 group-hover:opacity-100"
               }`}
             />
             <div className="flex-1 min-w-0">{label}</div>
-            {isActive && (
-              <span className="ml-2 w-2.5 h-2.5 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0 animate-pulse" />
-            )}
+            <div className="flex items-center gap-1.5 shrink-0 ml-1">
+              {isFavorited && (
+                <FiStar
+                  className="text-amber-500 fill-amber-400 text-[12px]"
+                  title="In Favorites"
+                />
+              )}
+              {isActive && (
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0 animate-pulse" />
+              )}
+            </div>
           </div>
         )}
       </NavLink>
@@ -366,7 +435,13 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
     () => localStorage.getItem(SIDEBAR_PINNED_KEY) === "Y"
   );
   const [openMenuKeys, setOpenMenuKeys] = useState(() => readStoredOpenKeys());
+  const [favoritesOpen, setFavoritesOpen] = useState(true);
+  const [contextMenu, setContextMenu] = useState(null);
+  const [draggedFavPath, setDraggedFavPath] = useState(null);
+  const [dragOverFavPath, setDragOverFavPath] = useState(null);
+
   const menuScrollRef = useRef(null);
+  const contextMenuRef = useRef(null);
   const { user } = useAuth();
 
   const accountMode = String(user?.ACCOUNT_MODE || "").toUpperCase();
@@ -379,6 +454,139 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
     user?.AUTH_USER_CODE ||
     user?.USER_CODE ||
     "";
+
+  const profileUserCode =
+    user?.USER_CODE ||
+    user?.AUTH_USER_CODE ||
+    permissionUserCode ||
+    "";
+
+  const favoritesStorageKey = useMemo(
+    () => getFavoritesStorageKey(profileUserCode),
+    [profileUserCode]
+  );
+
+  const [favoritePaths, setFavoritePaths] = useState(() =>
+    readStoredFavorites(getFavoritesStorageKey(profileUserCode))
+  );
+
+  // Sync local cache when logged-in user changes
+  useEffect(() => {
+    setFavoritePaths(readStoredFavorites(favoritesStorageKey));
+  }, [favoritesStorageKey]);
+
+  // Load saved favorites from user profile in DB
+  useEffect(() => {
+    if (!profileUserCode || isLicenseAdmin) return;
+    let cancelled = false;
+
+    apiClient
+      .get("/user/favorites", { params: { USER_CODE: profileUserCode } })
+      .then(({ data: res }) => {
+        if (cancelled) return;
+        const serverFavs = Array.isArray(res?.data) ? res.data : [];
+        setFavoritePaths(serverFavs);
+        localStorage.setItem(favoritesStorageKey, JSON.stringify(serverFavs));
+      })
+      .catch(() => {
+        // Fallback silently to localStorage cache if endpoint is unavailable
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [profileUserCode, isLicenseAdmin, favoritesStorageKey]);
+
+  const persistFavorites = useCallback(
+    (nextPaths) => {
+      const cleaned = Array.from(
+        new Set(nextPaths.filter((p) => typeof p === "string" && p && p !== "#"))
+      );
+      setFavoritePaths(cleaned);
+      localStorage.setItem(favoritesStorageKey, JSON.stringify(cleaned));
+
+      if (profileUserCode && !isLicenseAdmin) {
+        apiClient
+          .post("/user/favorites", {
+            userCode: profileUserCode,
+            favorites: cleaned,
+          })
+          .catch(() => {
+            // Local cache remains updated even if network save fails temporarily
+          });
+      }
+    },
+    [favoritesStorageKey, profileUserCode, isLicenseAdmin]
+  );
+
+  const handleAddFavorite = useCallback(
+    (path) => {
+      if (!path || path === "#") return;
+      if (favoritePaths.includes(path)) return;
+      setFavoritesOpen(true);
+      persistFavorites([...favoritePaths, path]);
+    },
+    [favoritePaths, persistFavorites]
+  );
+
+  const handleRemoveFavorite = useCallback(
+    (path) => {
+      if (!path) return;
+      persistFavorites(favoritePaths.filter((p) => p !== path));
+    },
+    [favoritePaths, persistFavorites]
+  );
+
+  const handleReorderFavorites = useCallback(
+    (sourcePath, targetPath) => {
+      if (!sourcePath || !targetPath || sourcePath === targetPath) return;
+      const fromIdx = favoritePaths.indexOf(sourcePath);
+      const toIdx = favoritePaths.indexOf(targetPath);
+      if (fromIdx < 0 || toIdx < 0) return;
+
+      const updated = [...favoritePaths];
+      const [moved] = updated.splice(fromIdx, 1);
+      updated.splice(toIdx, 0, moved);
+      persistFavorites(updated);
+    },
+    [favoritePaths, persistFavorites]
+  );
+
+  const handleOpenInNewTab = useCallback((path) => {
+    if (!path || path === "#") return;
+    const url = path.startsWith("http")
+      ? path
+      : `${window.location.origin}${path.startsWith("/") ? path : `/${path}`}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }, []);
+
+  // Dismiss right-click context menu on outside click, scroll, resize, or Escape
+  useEffect(() => {
+    if (!contextMenu) return undefined;
+
+    const close = () => setContextMenu(null);
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") close();
+    };
+    const onPointerDown = (event) => {
+      if (contextMenuRef.current && contextMenuRef.current.contains(event.target)) {
+        return;
+      }
+      close();
+    };
+
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [contextMenu]);
 
   const hasProvidedMenu =
     Array.isArray(menuItems) && menuItems.length > 0;
@@ -442,6 +650,27 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
     : hasProvidedMenu
     ? menuItems
     : data?.menuItems ?? data?.data ?? [];
+
+  const leafMap = useMemo(() => collectPageLeafMap(items), [items]);
+
+  const favoriteItems = useMemo(
+    () => favoritePaths.map((path) => leafMap.get(path)).filter(Boolean),
+    [favoritePaths, leafMap]
+  );
+
+  const favoritePathSet = useMemo(
+    () => new Set(favoriteItems.map((item) => item.resolvedPath)),
+    [favoriteItems]
+  );
+
+  const visibleFavoriteItems = useMemo(() => {
+    const lcTerm = (searchTerm || "").trim().toLowerCase();
+    if (!lcTerm) return favoriteItems;
+    return favoriteItems.filter((item) =>
+      (item?.name || "").toLowerCase().includes(lcTerm)
+    );
+  }, [favoriteItems, searchTerm]);
+
   const allMenuKeys = useMemo(() => collectMenuKeys(items), [items]);
   const isAllExpanded =
     allMenuKeys.length > 0 && allMenuKeys.every((key) => openMenuKeys.includes(key));
@@ -458,13 +687,6 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
 
     return () => cancelAnimationFrame(id);
   }, [isPinned, items.length]);
-
-  const filteredCount = useMemo(() => {
-    if (!searchTerm) return items.length;
-    return items.filter((item) =>
-      anyDescendantMatches(item, searchTerm.toLowerCase())
-    ).length;
-  }, [items, searchTerm]);
 
   const handleTogglePinned = () => {
     setIsPinned((prev) => {
@@ -505,6 +727,24 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
     }
   };
 
+  const contextMenuPosition = useMemo(() => {
+    if (!contextMenu) return { left: 0, top: 0 };
+    const menuWidth = 210;
+    const menuHeight = 96;
+    const maxLeft = Math.max(8, window.innerWidth - menuWidth - 8);
+    const maxTop = Math.max(8, window.innerHeight - menuHeight - 8);
+    return {
+      left: Math.min(contextMenu.x, maxLeft),
+      top: Math.min(contextMenu.y, maxTop),
+    };
+  }, [contextMenu]);
+
+  const showFavoritesGroup =
+    favoriteItems.length > 0 &&
+    (!searchTerm.trim() || visibleFavoriteItems.length > 0);
+  const isFavoritesExpanded =
+    favoritesOpen || Boolean(searchTerm.trim() && visibleFavoriteItems.length > 0);
+
   return (
     <div className="sidebar flex flex-col h-screen w-100 bg-white dark:bg-gray-900 shadow-2xl border-r border-slate-200 dark:border-slate-800">
       <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-gradient-to-r from-blue-50 via-white to-sky-50 dark:from-slate-900 dark:via-gray-900 dark:to-slate-900">
@@ -519,7 +759,6 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
                 className="h-[35px] w-[70px] object-contain"
                 alt="Logo"
               />
-              {/* <span className="hidden md:inline">Financials</span> */}
             </NavLink>
 
             <div className="min-w-0">
@@ -584,12 +823,6 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
             className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-700 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-300 focus:shadow-sm"
           />
         </div>
-
-        {/* <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          {searchTerm
-            ? `${filteredCount} matching menu group${filteredCount !== 1 ? "s" : ""}`
-            : `${items.length} menu group${items.length !== 1 ? "s" : ""}`}
-        </div> */}
       </div>
 
       <div
@@ -612,6 +845,173 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
           </div>
         ) : (
           <ul className="space-y-1 text-xs font-medium animate-in fade-in slide-in-from-left-1 duration-300">
+            {showFavoritesGroup && (
+              <li
+                key={FAVORITES_MENU_KEY}
+                className="mb-2 pb-2 border-b border-slate-200/80 dark:border-slate-800"
+              >
+                <button
+                  type="button"
+                  onClick={() => setFavoritesOpen((prev) => !prev)}
+                  className="relative flex items-center justify-between w-full py-2 px-1 pl-3 rounded-xl transition-all duration-300 ease-out group cursor-pointer hover:bg-gradient-to-r hover:from-amber-50 hover:to-slate-50 dark:hover:from-amber-950/30 dark:hover:to-slate-800/40 hover:translate-x-[3px] hover:shadow-sm active:scale-[0.99]"
+                >
+                  <span
+                    className={`absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-amber-500 transition-all duration-300 ${
+                      isFavoritesExpanded ? "opacity-100 scale-y-100" : "opacity-0 scale-y-50"
+                    }`}
+                  />
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <div
+                      className={`flex items-center justify-center w-9 h-9 rounded-xl shrink-0 transition-all duration-300 ease-out ${
+                        isFavoritesExpanded
+                          ? "bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300 scale-[1.03]"
+                          : "bg-amber-50 text-amber-500 dark:bg-slate-800 dark:text-amber-400 group-hover:bg-amber-100/80"
+                      }`}
+                    >
+                      <FiStar className="text-[18px] fill-current" />
+                    </div>
+                    <span className="truncate text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      Favorites
+                    </span>
+                    <span className="ml-1 inline-flex items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+                      {favoriteItems.length}
+                    </span>
+                  </div>
+                  <div
+                    className={`shrink-0 ml-0 rounded-lg p-1 transition-all duration-300 ${
+                      isFavoritesExpanded
+                        ? "bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
+                        : "text-slate-400 dark:text-slate-500 group-hover:bg-white dark:group-hover:bg-slate-700"
+                    }`}
+                  >
+                    {isFavoritesExpanded ? <FiChevronDown /> : <FiChevronRight />}
+                  </div>
+                </button>
+
+                <div
+                  className={`grid transition-all duration-300 ease-in-out ${
+                    isFavoritesExpanded ? "grid-rows-[1fr] opacity-100 mt-1" : "grid-rows-[0fr] opacity-0"
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <ul className="space-y-1 border-l border-amber-200/90 dark:border-amber-800/60 ml-2 pl-0.5">
+                      {visibleFavoriteItems.map((fav) => {
+                        const favPath = fav.resolvedPath;
+                        const isDragging = draggedFavPath === favPath;
+                        const isDragOver =
+                          dragOverFavPath === favPath && draggedFavPath !== favPath;
+
+                        return (
+                          <li
+                            key={favPath}
+                            draggable={!searchTerm.trim()}
+                            onDragStart={(event) => {
+                              setDraggedFavPath(favPath);
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("text/plain", favPath);
+                            }}
+                            onDragOver={(event) => {
+                              if (!draggedFavPath) return;
+                              event.preventDefault();
+                              event.dataTransfer.dropEffect = "move";
+                              if (dragOverFavPath !== favPath) {
+                                setDragOverFavPath(favPath);
+                              }
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverFavPath === favPath) {
+                                setDragOverFavPath(null);
+                              }
+                            }}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              const source =
+                                draggedFavPath || event.dataTransfer.getData("text/plain");
+                              handleReorderFavorites(source, favPath);
+                              setDraggedFavPath(null);
+                              setDragOverFavPath(null);
+                            }}
+                            onDragEnd={() => {
+                              setDraggedFavPath(null);
+                              setDragOverFavPath(null);
+                            }}
+                            className={`mb-0.5 rounded-xl transition-all ${
+                              isDragging ? "opacity-45" : ""
+                            } ${
+                              isDragOver
+                                ? "border-t-2 border-blue-500 pt-0.5"
+                                : ""
+                            }`}
+                          >
+                            <NavLink
+                              to={favPath}
+                              state={{ permissionType: fav?.permissionType }}
+                              onClick={() => {
+                                handleNavigate();
+                                if (fav?.onOpenModal) {
+                                  onOpenModal?.(fav);
+                                }
+                              }}
+                              onContextMenu={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setContextMenu({
+                                  x: event.clientX,
+                                  y: event.clientY,
+                                  path: favPath,
+                                  name: fav?.name || "",
+                                  source: "favorites",
+                                  isFavorited: true,
+                                });
+                              }}
+                              className={({ isActive }) =>
+                                `relative flex items-center justify-between py-1.5 pl-4 pr-2 rounded-xl transition-all duration-200 group hover:bg-amber-50/70 dark:hover:bg-slate-800/70 ${
+                                  isActive
+                                    ? "bg-gradient-to-r from-blue-100 to-sky-50 dark:from-blue-900/40 dark:to-slate-800/80 shadow-sm"
+                                    : ""
+                                }`
+                              }
+                            >
+                              {({ isActive }) => (
+                                <div className="flex items-center justify-between w-full min-w-0 gap-1.5">
+                                  <span
+                                    className={`absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-amber-500 transition-all duration-200 ${
+                                      isActive
+                                        ? "opacity-100 scale-y-100"
+                                        : "opacity-0 scale-y-50 group-hover:opacity-100"
+                                    }`}
+                                  />
+                                  <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                    {!searchTerm.trim() && (
+                                      <GripVertical
+                                        size={13}
+                                        className="shrink-0 text-slate-300 group-hover:text-slate-500 dark:text-slate-600 dark:group-hover:text-slate-400 cursor-grab active:cursor-grabbing"
+                                        title="Drag to reorder"
+                                      />
+                                    )}
+                                    <FiStar className="shrink-0 text-amber-500 fill-amber-400 text-[12px]" />
+                                    <span
+                                      className="truncate text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200"
+                                      title={fav?.name}
+                                    >
+                                      {highlightText(fav?.name || "", searchTerm)}
+                                    </span>
+                                  </div>
+                                  {isActive && (
+                                    <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0 animate-pulse" />
+                                  )}
+                                </div>
+                              )}
+                            </NavLink>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                </div>
+              </li>
+            )}
+
             {items.map((item, idx) => (
               <MenuItem
                 key={idx}
@@ -622,11 +1022,66 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
                 onToggleMenu={handleToggleMenu}
                 onNavigate={handleNavigate}
                 onOpenModal={onOpenModal}
+                favoritePathSet={favoritePathSet}
+                onOpenContextMenu={setContextMenu}
               />
             ))}
           </ul>
         )}
       </div>
+
+      {contextMenu &&
+        createPortal(
+          <div
+            ref={contextMenuRef}
+            role="menu"
+            aria-label="Menu options"
+            style={{ left: contextMenuPosition.left, top: contextMenuPosition.top }}
+            className="fixed z-[10050] min-w-[200px] overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700 dark:bg-slate-900"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                handleOpenInNewTab(contextMenu.path);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-blue-300"
+            >
+              <FiExternalLink className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+              <span>Open in New Tab</span>
+            </button>
+
+            {contextMenu.source === "favorites" || contextMenu.isFavorited ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleRemoveFavorite(contextMenu.path);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+              >
+                <FiTrash2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Remove from Favorites</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleAddFavorite(contextMenu.path);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-amber-50 hover:text-amber-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-amber-300"
+              >
+                <FiStar className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span>Add to Favorites</span>
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

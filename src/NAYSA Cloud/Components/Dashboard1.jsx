@@ -89,10 +89,10 @@ export default function Dashboard1({ user: propUser }) {
           />
 
           <motion.div variants={itemVariants} className="mb-4">
-            <p className="text-[21px] font-bold tracking-[0.25em] text-blue-600 dark:text-blue-400 uppercase mb-7">
+            <p className="text-[34px] font-bold tracking-[0.08em] text-blue-600 dark:text-blue-400 uppercase mb-4 leading-tight">
               NAYSA Financials Cloud
             </p>
-            <h1 className="text-[34px] font-light text-slate-900 dark:text-white tracking-tight">
+            <h1 className="text-[21px] font-light text-slate-900 dark:text-white tracking-tight">
               Hello,{" "}
               <span className="font-bold text-slate-900 dark:text-white">
                 {name}
