@@ -463,8 +463,25 @@ const ApproveUser = () => {
                                             readOnly
                                             value={form.branchName || form.branchCode || ""}
                                             placeholder="Select Branch..."
-                                            className={inputCls + " cursor-pointer bg-slate-50 hover:bg-slate-100"}
+                                            className={inputCls + " cursor-pointer bg-slate-50 hover:bg-slate-100" + (form.branchCode || form.branchName ? " pr-16" : "")}
                                         />
+                                        {(form.branchCode || form.branchName) && (
+                                            <button
+                                                type="button"
+                                                aria-label="Clear selected branch"
+                                                className="absolute right-9 top-1/2 z-10 -translate-y-1/2 rounded p-1 text-slate-500 hover:bg-slate-200"
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    setForm((previous) => ({
+                                                        ...previous,
+                                                        branchCode: "",
+                                                        branchName: "",
+                                                    }));
+                                                }}
+                                            >
+                                                <FiX size={14} />
+                                            </button>
+                                        )}
                                         <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sky-500 z-10">
                                             <FiSearch size={14} />
                                         </span>

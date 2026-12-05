@@ -55,6 +55,7 @@ import {
   useFieldLenghtCheck,
 } from "@/NAYSA Cloud/Global/procedure";
 import { useHandlePrint } from "@/NAYSA Cloud/Global/report";
+import DocumentSignatories from "../../../Lookup/SearchSignatory.jsx";
 import {
   formatNumber,
   parseFormattedNumber,
@@ -366,6 +367,7 @@ const VSO = () => {
   const defaultBranchName = currentUserRow?.branchName || "";
 
   const [topTab, setTopTab] = useState("details");
+  const [printTarget, setPrintTarget] = useState(null);
   const [gridTab, setGridTab] = useState("accessories1");
   const [coMakerTab, setCoMakerTab] = useState("cm");
 
@@ -538,6 +540,7 @@ const VSO = () => {
   }, []);
 
   const displayStatus = String(state.status || "OPEN").trim().toUpperCase();
+  const isGoodAsCash = state.salesType === "VSO02";
   const isFormDisabled = ["FINALIZED", "CANCELLED", "CLOSED"].includes(displayStatus) || Boolean(state.siNo);
 
   const getSalesVatRate = useCallback(() => {
@@ -748,6 +751,7 @@ const VSO = () => {
     setState((prev) => ({
       ...prev,
       documentID: null,
+      noReprints: 0,
       documentNo: "",
       vsoDate: todayISO(),
       cutoffCode: "",
@@ -831,6 +835,7 @@ const VSO = () => {
 
       updateState({
         documentID: vsoId,
+        noReprints: parsed?.noReprints ?? 0,
         documentNo: parsed?.vsoNo || vsoNo,
         vsoDate: toDateInput(parsed?.vsoDate) || todayISO(),
         cutoffCode: parsed?.cutoffCode || "",
@@ -1015,7 +1020,7 @@ const VSO = () => {
       updateState({ documentID: savedId, documentNo: savedNo, isDocNoDisabled: true });
       useSwalshowSaveSuccessDialog(
         handleReset,
-        () => useHandlePrint(savedId, docType),
+        () => setPrintTarget({ documentID: savedId, docNo: savedNo, noReprints: state.noReprints ?? 0 }),
       );
     } catch (error) {
       console.error("VSO save error", error);
@@ -1048,7 +1053,19 @@ const VSO = () => {
   };
 
   const handlePrint = () => {
-    if (state.documentID) useHandlePrint(state.documentID, docType);
+    if (!state.documentID) return;
+    setPrintTarget({
+      documentID: state.documentID,
+      docNo: state.documentNo,
+      noReprints: state.noReprints ?? 0,
+    });
+  };
+
+  const handlePrintWithSignatories = async (mode) => {
+    const { documentID } = printTarget;
+    setPrintTarget(null);
+    if (mode === "Final") updateState({ noReprints: 1 });
+    await useHandlePrint(documentID, docType, mode);
   };
 
   const handleAttach = () => {
@@ -1393,7 +1410,7 @@ const VSO = () => {
               <div className="grid grid-cols-1 gap-3 xl:grid-cols-3" id="vso_hd">
                 <div className="global-tran-textbox-group-div-ui !space-y-0 !p-0 grid grid-cols-1 gap-2">
                   <Field id="branchName" label="Branch" type="lookup" value={state.branchName} required disabled={state.isFetchDisabled || state.isDocNoDisabled || isFormDisabled} onLookup={() => updateState({ branchModalOpen: true })} />
-                  <Field id="vsoNo" label="VSO No." type="lookup" value={state.documentNo} required disabled={state.isDocNoDisabled} readOnly={String(state.documentSeries || "S").toUpperCase() !== "M"} onLookup={() => updateState({ showAllTranDocNo: true })} onChange={(v) => updateState({ documentNo: v })} />
+                  <Field id="vsoNo" label="VSO No." type="lookup" value={state.documentNo} disabled={state.isDocNoDisabled} readOnly={String(state.documentSeries || "S").toUpperCase() !== "M"} onLookup={() => updateState({ showAllTranDocNo: true })} onChange={(v) => updateState({ documentNo: v })} />
                   <Field label="VSO Date" type="date" value={state.vsoDate} required disabled={isFormDisabled} onChange={(v) => updateState({ vsoDate: v })} />
                 </div>
                 <div className="relative xl:col-span-2">
@@ -1582,7 +1599,7 @@ const VSO = () => {
                       <Field label="Date Filed" type="date" value={state.dateFiled} max={todayISO()} disabled={isFormDisabled} onChange={(v) => updateState({ dateFiled: v && v > todayISO() ? todayISO() : v })} />
                       <Field label="Date Investigated" type="date" value={state.dateInvestigated} max={todayISO()} disabled={isFormDisabled} onChange={(v) => updateState({ dateInvestigated: v && v > todayISO() ? todayISO() : v })} />
                       <Field label="Date Approved" type="date" value={state.dateApproved} max={todayISO()} disabled={isFormDisabled} onChange={(v) => updateState({ dateApproved: v && v > todayISO() ? todayISO() : v })} />
-                      <Field label="Date/Time of Release" type="datetime-local" value={state.dateTimeReleased} min={state.vsoDate ? `${state.vsoDate}T00:00` : undefined} required disabled={isFormDisabled} onChange={(v) => updateState({ dateTimeReleased: v && state.vsoDate && v < `${state.vsoDate}T00:00` ? `${state.vsoDate}T00:00` : v })} />
+                      <Field label="Date/Time of Release" type="datetime-local" value={state.dateTimeReleased} min={state.vsoDate ? `${state.vsoDate}T00:00` : undefined} required={!isGoodAsCash} disabled={isFormDisabled} onChange={(v) => updateState({ dateTimeReleased: v && state.vsoDate && v < `${state.vsoDate}T00:00` ? `${state.vsoDate}T00:00` : v })} />
                     </div>
                   </section>
                 </div>
@@ -1794,6 +1811,14 @@ const VSO = () => {
         />
       )}
 
+      {printTarget && (
+        <DocumentSignatories
+          isOpen
+          params={{ ...printTarget, docType }}
+          onClose={handlePrintWithSignatories}
+          onCancel={() => setPrintTarget(null)}
+        />
+      )}
       {state.showCancelModal && <CancelTranModal isOpen={state.showCancelModal} onClose={handleCloseCancel} />}
 
       <SearchVEAvailabilityVSO

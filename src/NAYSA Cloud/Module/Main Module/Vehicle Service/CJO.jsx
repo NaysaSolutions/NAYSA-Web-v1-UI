@@ -1,4 +1,3 @@
-import Swal from "sweetalert2";
 import DocumentStatusTrigger from "@/NAYSA Cloud/Approval/DocumentStatusTrigger.jsx";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -1448,21 +1447,13 @@ const CJO = () => {
         const names = recipients.map(({ userName, email }) =>
           `${userName || "Name unavailable"} - ${email || "No registered email"}`
         );
-        await Swal.fire({
-          toast: true,
-          position: "top-end",
-          icon: "success",
-          title: `CJO notification sent to ${count} user(s)`,
-          text: names.join("\n"),
-          showConfirmButton: false,
-          showCloseButton: true,
-          timer: 6000,
-          timerProgressBar: true,
-          didOpen: () => {
-            const content = Swal.getHtmlContainer();
-            if (content) content.style.whiteSpace = "pre-line";
-          },
-        });
+        // The shared toast renders message HTML. Encode recipient text before passing it in.
+        const message = document.createElement("span");
+        message.textContent = names.join("\n");
+        await useSwalSuccessAlert(
+          `CJO notification sent to ${count} user(s)`,
+          message.innerHTML
+        );
       } else {
         await useSwalInfoAlert("CJO", data?.errorMsg || "No eligible users found for this branch.");
       }

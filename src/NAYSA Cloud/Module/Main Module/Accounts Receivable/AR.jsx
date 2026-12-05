@@ -2181,10 +2181,12 @@ const handleClosePRCLookup = async (payload) => {
   updateState({
     prcNo: prcNumbers || firstSummary.prcNo || "",
     selectedCheckType: shouldUseMultipleChecks ? "AR22" : selectedCheckType,
-    chainCode: firstSummary.chainCode || chainCode,
-    chainName: firstSummary.chainName || chainName,
-    custCode: firstSummary.custCode || custCode,
-    custName: firstSummary.custName || custName,
+    ...(!chainCode?.trim() && {
+      chainCode: firstSummary.chainCode || chainCode,
+      chainName: firstSummary.chainName || chainName,
+      custCode: firstSummary.custCode || custCode,
+      custName: firstSummary.custName || custName,
+    }),
     depBankCode: firstSummary.depBankCode || depBankCode,
     depAcctName: firstSummary.depAcctName || depAcctName,
     depAcctNo: firstSummary.depAcctNo || depAcctNo,

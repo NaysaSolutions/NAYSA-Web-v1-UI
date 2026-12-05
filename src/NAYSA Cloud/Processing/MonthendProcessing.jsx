@@ -25,7 +25,7 @@ import {
   useSwalSuccessAlert,
   useSwalWarningAlert,
   useSwalInfoAlert,
-  useSwalConfirmAlert,
+  useSwalProceedConfirm,
 } from "@/NAYSA Cloud/Global/behavior.jsx";
 import { useSelectedHSColConfig } from "@/NAYSA Cloud/Global/selectedData";
 import { exportGenericHistoryExcel } from "@/NAYSA Cloud/Global/report";
@@ -46,7 +46,7 @@ const MonthendGLProcessingModal = ({
   const swalSuccess = useSwalSuccessAlert;
   const swalWarning = useSwalWarningAlert;
   const swalInfo = useSwalInfoAlert;
-  const swalConfirm = useSwalConfirmAlert;
+  const swalConfirm = useSwalProceedConfirm;
 
   const [selectedCutOff, setSelectedCutOff] = useState(defaultCutOff || "");
   const [password, setPassword] = useState("");
@@ -448,11 +448,13 @@ const MonthendGLProcessingModal = ({
       return;
     }
 
+    const cutOffLabel = document.createElement("span");
+    cutOffLabel.textContent = selectedCutOffLabel || "-";
     const result = await swalConfirm(
       "Confirm Month-End GL Processing",
-      `Cut Off: ${
-        selectedCutOffLabel || "-"
-      }\n\nThis action will proceed with Monthend GL Processing for the selected period.`
+      `Process Month-End GL for ${cutOffLabel.innerHTML}?`,
+      "Yes, proceed",
+      "Cancel"
     );
 
     if (!result?.isConfirmed) return;

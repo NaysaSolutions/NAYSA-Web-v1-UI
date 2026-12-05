@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Search, X, ChevronDown } from "lucide-react";
+import { apiClient, getTenant } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
 
 import { Input } from "@/components/ui/input";
 import {
@@ -48,6 +49,39 @@ const FieldRenderer = ({
   const lookupActionDisabled = disabled || lookupDisabled || isAudit;
 
   const labelText = typeof label === "string" ? label : "";
+  const viewParams = new URLSearchParams(window.location.search);
+  const documentBranchCode = disabled && labelText.trim() === "Branch" &&
+    viewParams.get("viewDocument") === "true"
+    ? viewParams.get("branchCode")?.trim()
+    : "";
+  const tenant = documentBranchCode ? getTenant() : "";
+  const [documentBranch, setDocumentBranch] = useState(null);
+
+  useEffect(() => {
+    if (!documentBranchCode) return;
+
+    const controller = new AbortController();
+    apiClient.get("/getBranch", {
+      params: { BRANCH_CODE: documentBranchCode },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      const raw = data?.data?.[0]?.result;
+      const [branch] = raw ? JSON.parse(raw) : [];
+      if (!controller.signal.aborted && branch?.branchName) {
+        setDocumentBranch({ code: documentBranchCode, tenant, name: branch.branchName });
+      }
+    }).catch(() => {
+      // The branch code remains visible if the branch name is unavailable.
+    });
+
+    return () => controller.abort();
+  }, [documentBranchCode, tenant]);
+
+  const displayedFieldValue = documentBranchCode
+    ? documentBranch?.code === documentBranchCode && documentBranch.tenant === tenant
+      ? documentBranch.name
+      : documentBranchCode
+    : value;
   const idSource = id || name || labelText;
   const normalizedFieldKey = String(idSource || "")
     .replace(/[^a-z0-9]/gi, "")
@@ -259,7 +293,7 @@ const FieldRenderer = ({
         <div className="relative flex items-center w-full">
           <Input
             id={inputId}
-            value={getDisplayValue(value, "lookup")}
+            value={getDisplayValue(displayedFieldValue, "lookup")}
             readOnly={!allowLookupInput}
             placeholder={placeholder}
             className={`${sharedClasses} ${allowLookupInput ? "" : "cursor-pointer"} ${
@@ -310,7 +344,7 @@ const FieldRenderer = ({
             ref={inputRef}
             type={type}
             placeholder={placeholder}
-            value={getDisplayValue(value, type)}
+            value={getDisplayValue(displayedFieldValue, type)}
             onChange={handleChange}
             onBlur={onBlur}
             onKeyDown={onKeyDown}

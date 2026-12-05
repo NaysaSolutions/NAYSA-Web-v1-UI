@@ -1,6 +1,8 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { PatternFormat } from "react-number-format";
-import { useSwalErrorAlert } from "@/NAYSA Cloud/Global/behavior.jsx";
+import { apiClient, getTenant } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
+import { showClosedPeriodToast, useSwalErrorAlert } from "@/NAYSA Cloud/Global/behavior.jsx";
+import { useGetCurrentDayV2 as getCurrentDate } from "@/NAYSA Cloud/Global/dates.js";
 
 const getAllowedYearRange = () => {
   const currentYear = new Date().getFullYear();
@@ -144,6 +146,31 @@ export const formatDateToYYYYMMDD = (value) => {
   return `${year}-${month}-${day}`;
 };
 
+// Transaction headers also use document-specific field names in older forms.
+const documentDateFields = new Set([
+  "documentDate", "apvDate", "rfpDate", "budauDate", "bbDate", "budclDate",
+  "budraDate", "fadpDate", "fadsDate", "farrDate", "farsDate", "fatrDate",
+  "importationDate", "fgajDate", "fgsrDate", "fgstDate", "msajDate", "msstDate",
+  "pcDate", "rmajDate", "rmstDate", "veajDate", "vestDate", "woDate", "poDate",
+]);
+
+const checkClosedDocumentPeriod = async (value) => {
+  const date = formatDateToYYYYMMDD(value);
+  const { data } = await apiClient.get("/cutOff");
+  const raw = data?.data?.[0]?.result ?? data?.result;
+  const periods = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (!Array.isArray(periods)) throw new Error("Cut-off periods are unavailable.");
+
+  return periods.some(({ status, fromDate, toDate, cutoffCode }) => {
+    if (String(status).trim().toUpperCase() !== "C") return false;
+    const from = String(fromDate ?? "").slice(0, 10);
+    const to = String(toDate ?? "").slice(0, 10);
+    return from && to
+      ? date >= from && date <= to
+      : String(cutoffCode) === date.slice(0, 7).replace("-", "");
+  });
+};
+
 const dateSegments = [
   { key: "month", start: 0, end: 2, maxLength: 2 },
   { key: "day", start: 3, end: 5, maxLength: 2 },
@@ -253,12 +280,62 @@ const DateFormatInput = ({
   const fieldName = name || id;
   const nativeDateRef = useRef(null);
   const segmentEditRef = useRef({ key: "", buffer: "" });
+  const pendingDateRef = useRef(null);
+  const isDocumentDate = documentDateFields.has(fieldName);
+
+  useEffect(() => () => { pendingDateRef.current = null; }, []);
+
+  const commitDate = (formatted, raw, onComplete) => {
+    if (pendingDateRef.current?.formatted === formatted) {
+      pendingDateRef.current.onComplete = onComplete;
+      return;
+    }
+
+    const commit = (date, accepted) => {
+      updateState({ [fieldName]: date });
+      onChangeCustom?.(accepted ? raw : formatDateToYYYYMMDD(date), fieldName, date);
+      onComplete?.(date, accepted);
+    };
+
+    pendingDateRef.current = null;
+    if (!isDocumentDate || !/^\d{2}\/\d{2}\/\d{4}$/.test(formatted)) {
+      commit(formatted, true);
+      return;
+    }
+
+    // Validate the selected date before putting it into transaction state.
+    const request = { formatted, onComplete, tenant: getTenant() };
+    pendingDateRef.current = request;
+    const isCurrent = () => pendingDateRef.current === request && request.tenant === getTenant();
+
+    checkClosedDocumentPeriod(formatted).then((closed) => {
+      if (!isCurrent()) return;
+      pendingDateRef.current = null;
+      const date = closed ? getCurrentDate() : formatted;
+      updateState({ [fieldName]: date });
+      onChangeCustom?.(closed ? formatDateToYYYYMMDD(date) : raw, fieldName, date);
+      request.onComplete?.(date, !closed);
+      if (closed) showClosedPeriodToast();
+    }, () => {
+      if (!isCurrent()) return;
+      pendingDateRef.current = null;
+      const date = /^\d{2}\/\d{2}\/\d{4}$/.test(value || "") ? value : getCurrentDate();
+      updateState({ [fieldName]: date });
+      request.onComplete?.(date, false);
+      useSwalErrorAlert("Cut-off unavailable", "The selected date could not be verified. Please try again.");
+    });
+  };
 
   const { minYear, currentYear, maxYear } = getAllowedYearRange();
 
   const handleBlur = (e) => {
     segmentEditRef.current = { key: "", buffer: "" };
     const currentValue = e?.target?.value || value || "";
+    if (isDocumentDate && pendingDateRef.current) {
+      pendingDateRef.current.onComplete = (date, isValid) =>
+        onBlurCustom?.(e, { value: date, field: fieldName, isValid });
+      return;
+    }
     const isValid = usehandleDateBlur(currentValue, fieldName, updateState);
 
     if (onBlurCustom) {
@@ -295,11 +372,7 @@ const DateFormatInput = ({
       return;
     }
 
-    updateState({ [fieldName]: formattedValue });
-
-    if (onChangeCustom) {
-      onChangeCustom(selectedValue, fieldName, formattedValue);
-    }
+    commitDate(formattedValue, selectedValue);
   };
 
   const handleFocus = (e) => {
@@ -357,11 +430,7 @@ const DateFormatInput = ({
             return;
           }
 
-          updateState({ [fieldName]: nextDateValue });
-
-          if (onChangeCustom) {
-            onChangeCustom(nextDateValue.replace(/\D/g, ""), fieldName, nextDateValue);
-          }
+          commitDate(nextDateValue, nextDateValue.replace(/\D/g, ""));
 
           const nextSegment = getNextDateSegment(segment);
           segmentEditRef.current = nextSegment
@@ -408,12 +477,16 @@ const DateFormatInput = ({
         className={className}
         disabled={disabled}
         isAllowed={isStrictDateAllowed}
-        onValueChange={(values) => {
+        onValueChange={(values, sourceInfo) => {
+          if (isDocumentDate && sourceInfo?.source === "prop") return;
           segmentEditRef.current = { key: "", buffer: "" };
-          usehandleDateChange(values.value, fieldName, updateState);
-
-          if (onChangeCustom) {
-            onChangeCustom(values.value, fieldName, values.formattedValue);
+          if (isDocumentDate) {
+            usehandleDateChange(values.value, fieldName, (patch) =>
+              commitDate(patch[fieldName], values.value)
+            );
+          } else {
+            usehandleDateChange(values.value, fieldName, updateState);
+            onChangeCustom?.(values.value, fieldName, values.formattedValue);
           }
         }}
         onBlur={handleBlur}

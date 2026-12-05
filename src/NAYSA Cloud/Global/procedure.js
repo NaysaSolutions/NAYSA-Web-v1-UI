@@ -354,7 +354,17 @@ export const useUpdateRowEditEntries = async (row, field, value,currCode,currRat
 export const useFetchTranData = async (documentNo,branchCode,docType,fieldName,direction='') => {
 
   
-  const response = await fetchData(`get${docType}?${fieldName}=${documentNo}&branchCode=${branchCode}&direction=${direction}`);
+  const viewParams = new URLSearchParams(window.location.search);
+  const viewBranch = viewParams.get("viewDocument") === "true" && !direction &&
+    viewParams.get(fieldName) === String(documentNo ?? "")
+    ? viewParams.get("branchCode")?.trim()
+    : "";
+  const query = new URLSearchParams({
+    [fieldName]: documentNo ?? "",
+    branchCode: viewBranch || branchCode || "",
+    direction,
+  });
+  const response = await fetchData(`get${docType}?${query}`);
   
   
   if (!response?.success || !response.data?.length) {

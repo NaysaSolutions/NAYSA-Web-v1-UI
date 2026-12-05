@@ -602,6 +602,9 @@ export const useSwalSuccessAlert = (
   });
 };
 
+export const showClosedPeriodToast = () =>
+  useSwalInfoAlert("Period is already closed", "The document date was reset to today.");
+
 export const useSwalWarningAlert = (title = "Warning!", message = "Please check your input.") => {
   return Swal.fire({
     icon: "warning",

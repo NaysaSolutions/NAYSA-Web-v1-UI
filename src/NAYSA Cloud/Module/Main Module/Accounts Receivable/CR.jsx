@@ -2229,13 +2229,14 @@ const handleClosePRCLookup = async (payload) => {
   const nextCustName = selectedCustomer.custName || selectedCustomer.customerName || custName;
   const nextCurrCode = firstSummary.currCode || selectedCustomer.currCode || currCode;
 
-  // Update customer information before applying any selected invoice details.
-  updateState({
-    chainCode: firstSummary.chainCode || chainCode,
-    chainName: firstSummary.chainName || chainName,
-    custCode: nextCustCode,
-    custName: nextCustName,
-  });
+  if (!chainCode?.trim()) {
+    updateState({
+      chainCode: firstSummary.chainCode || chainCode,
+      chainName: firstSummary.chainName || chainName,
+      custCode: nextCustCode,
+      custName: nextCustName,
+    });
+  }
   const nextCurrRate = nextCurrCode
     ? await handleSelectCurrency(nextCurrCode)
     : formatNumber(currRate || 1, 6);
@@ -2362,13 +2363,14 @@ const handleCloseARBalance = async (payload) => {
       const nextCustName = selectedCustomer.custName || selectedCustomer.customerName || custName;
       const nextCurrCode = selectedCustomer.currCode || currCode;
 
-      // Update customer information and currency before applying invoice details.
-      updateState({
-        custCode: nextCustCode,
-        custName: nextCustName,
-        chainCode: "",
-        chainName: "",
-      });
+      if (!chainCode?.trim()) {
+        updateState({
+          custCode: nextCustCode,
+          custName: nextCustName,
+          chainCode: "",
+          chainName: "",
+        });
+      }
       const nextCurrRate = nextCurrCode
         ? await handleSelectCurrency(nextCurrCode)
         : formatNumber(currRate || 1, 6);

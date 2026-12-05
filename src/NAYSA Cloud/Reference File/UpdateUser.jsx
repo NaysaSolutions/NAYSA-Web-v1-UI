@@ -1233,9 +1233,14 @@ const UpdateUser = () => {
                 name="branchName"
                 label="Branch"
                 type="lookup"
-                value={branchName || ""}
+                editableLookup
+                value={branchName || branchCode || ""}
                 onChange={() => { }}
                 onLookup={handleOpenBranchModal}
+                onClear={() => {
+                  setBranchCode("");
+                  setBranchName("");
+                }}
                 disabled={!isEditing}
                 readOnly
               />

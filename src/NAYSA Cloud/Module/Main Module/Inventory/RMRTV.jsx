@@ -410,6 +410,23 @@ const RMRTV = () => {
     CLOSED: "global-tran-stat-text-finalized-ui",
   };
   const statusColor = statusMap[String(displayStatus).trim().toUpperCase()] || "";
+  const defaultBranchCode = currentUserRow?.branchCode || "";
+  const defaultBranchName = currentUserRow?.branchName || "";
+
+  useEffect(() => {
+    if (!defaultBranchCode) return;
+
+    setState((previous) => {
+      if (previous.branchCode || previous.documentID) return previous;
+
+      return {
+        ...previous,
+        branchCode: defaultBranchCode,
+        branchName: defaultBranchName,
+      };
+    });
+  }, [defaultBranchCode, defaultBranchName]);
+
   const isFormDisabled =
   isViewDocumentUrl ||
   ["FINALIZED", "CANCELLED", "CLOSED"].includes(displayStatus);
