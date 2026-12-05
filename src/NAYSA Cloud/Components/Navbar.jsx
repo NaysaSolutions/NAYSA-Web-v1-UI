@@ -24,7 +24,6 @@ import {
   CircleHelp,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { FiSun, FiMoon } from "react-icons/fi";
 import {
   useSwalDeleteConfirm,
 } from "../Global/behavior";
@@ -32,28 +31,17 @@ import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
 import apiClient, { getTenant } from "@/NAYSA Cloud/Configuration/BaseURL.jsx";
 import { Link, useNavigate } from "react-router-dom";
 import NotificationBell from "./NotificationBell.jsx";
+import ThemePicker from "./ThemePicker.jsx";
+import {
+  THEME_STORAGE_KEY,
+  THEME_CHANGE_EVENT,
+  getStoredThemeId,
+  applyTheme,
+  broadcastThemeChange,
+  fetchUserTheme,
+} from "@/NAYSA Cloud/Global/themes.js";
 
 const DEFAULT_AVATAR = "/3135715.png";
-const THEME_STORAGE_KEY = "theme";
-const THEME_CHANGE_EVENT = "naysa-theme-change";
-
-const getStoredTheme = () =>
-  localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
-
-const applyTheme = (theme) => {
-  const isDark = theme === "dark";
-  document.documentElement.classList.toggle("dark", isDark);
-  localStorage.setItem(THEME_STORAGE_KEY, theme);
-  return isDark;
-};
-
-const broadcastThemeChange = (theme) => {
-  window.dispatchEvent(
-    new CustomEvent(THEME_CHANGE_EVENT, {
-      detail: { theme },
-    })
-  );
-};
 
 const Navbar = ({
   onMenuClick,
@@ -141,7 +129,8 @@ const Navbar = ({
   }, [refreshProfileImage]);
 
   useEffect(() => {
-    setIsDark(applyTheme(getStoredTheme()));
+    const applied = applyTheme(getStoredThemeId());
+    setIsDark(applied.isDark);
 
     const handleThemeChange = (event) => {
       if (event.type === "storage" && event.key !== THEME_STORAGE_KEY) return;
@@ -151,8 +140,9 @@ const Navbar = ({
           ? event.newValue
           : event.detail?.theme;
 
-      if (nextTheme === "dark" || nextTheme === "light") {
-        setIsDark(applyTheme(nextTheme));
+      if (nextTheme) {
+        const resolved = applyTheme(nextTheme);
+        setIsDark(resolved.isDark);
       }
     };
 
@@ -164,6 +154,21 @@ const Navbar = ({
       window.removeEventListener("storage", handleThemeChange);
     };
   }, []);
+
+  useEffect(() => {
+    const code = user?.USER_CODE || user?.AUTH_USER_CODE || "";
+    if (!code) return;
+    let cancelled = false;
+    fetchUserTheme(code).then((result) => {
+      if (cancelled || !result?.ok) return;
+      const resolved = applyTheme(result.theme || "light");
+      setIsDark(resolved.isDark);
+      broadcastThemeChange(resolved.id);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.USER_CODE, user?.AUTH_USER_CODE]);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -194,11 +199,6 @@ const Navbar = ({
     return () => {};
   }, []);
 
-  const toggleDarkMode = () => {
-    const nextTheme = isDark ? "light" : "dark";
-    setIsDark(applyTheme(nextTheme));
-    broadcastThemeChange(nextTheme);
-  };
 
   const updateDropdownPosition = useCallback(() => {
     if (!triggerRef.current) return;
@@ -973,7 +973,7 @@ const Navbar = ({
 
   return (
     <>
-      <div className="fixed left-0 top-0 z-[100] w-full border-b bg-white dark:border-gray-800 dark:bg-gray-900">
+      <div className="naysa-navbar fixed left-0 top-0 z-[100] w-full border-b bg-white dark:border-gray-800 dark:bg-gray-900">
         <div className="flex h-12 w-full items-center justify-between px-4 text-sm dark:text-white sm:text-base">
           <div className="flex items-center space-x-2 font-extrabold text-blue-900 dark:text-gray-100">
             <motion.button
@@ -1001,7 +1001,11 @@ const Navbar = ({
 
           <div className="flex-grow text-center">
             <span
-              className="whitespace-nowrap text-xs font-bold uppercase tracking-tight text-blue-900 dark:text-white sm:text-lg"
+              style={{
+                fontFamily:
+                  "'Aptos', 'Aptos Display', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif",
+              }}
+              className="whitespace-nowrap text-xs font-bold uppercase tracking-wide text-blue-900 dark:text-white sm:text-lg"
               title={companyLabel}
             >
               {companyLabel}
@@ -1010,13 +1014,11 @@ const Navbar = ({
 
           <div className="flex items-center space-x-2 sm:space-x-4">
             <NotificationBell userCode={user?.USER_CODE} />
-            <motion.button
-              whileTap={{ scale: 0.92 }}
-              onClick={toggleDarkMode}
-              className="rounded-full bg-gray-100 p-1.5 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600"
-            >
-              {isDark ? <FiSun size={16} /> : <FiMoon size={16} />}
-            </motion.button>
+            <ThemePicker
+              align="right"
+              iconSize={16}
+              buttonClassName="rounded-full bg-gray-100 p-1.5 text-slate-600 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-slate-200 dark:hover:bg-gray-600"
+            />
 
             <div className="relative">
               <motion.button

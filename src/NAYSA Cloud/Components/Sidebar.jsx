@@ -5,6 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { GripVertical } from "lucide-react";
 import { apiClient, fetchData } from "@/NAYSA Cloud/Configuration/BaseURL";
 import { useAuth } from "@/NAYSA Cloud/Authentication/AuthContext.jsx";
+import ThemePicker from "./ThemePicker.jsx";
+import {
+  THEME_STORAGE_KEY,
+  THEME_CHANGE_EVENT,
+  getStoredThemeId,
+  applyTheme,
+} from "@/NAYSA Cloud/Global/themes.js";
 import {
   FiChevronDown,
   FiChevronRight,
@@ -34,26 +41,6 @@ export const SIDEBAR_OPEN_KEYS = "naysa_sidebar_open_keys";
 export const SIDEBAR_SCROLL_TOP = "naysa_sidebar_scroll_top";
 
 const FAVORITES_MENU_KEY = "__favorites__";
-const THEME_STORAGE_KEY = "theme";
-const THEME_CHANGE_EVENT = "naysa-theme-change";
-
-const getStoredTheme = () =>
-  localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
-
-const applyTheme = (theme) => {
-  const isDark = theme === "dark";
-  document.documentElement.classList.toggle("dark", isDark);
-  localStorage.setItem(THEME_STORAGE_KEY, theme);
-  return isDark;
-};
-
-const broadcastThemeChange = (theme) => {
-  window.dispatchEvent(
-    new CustomEvent(THEME_CHANGE_EVENT, {
-      detail: { theme },
-    })
-  );
-};
 
 const iconMap = {
   Dashboard: FiHome,
@@ -430,7 +417,6 @@ const MenuItem = ({
 
 const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
   const [searchTerm, setSearchTerm] = useState("");
-  const [isDarkMode, setIsDarkMode] = useState(() => getStoredTheme() === "dark");
   const [isPinned, setIsPinned] = useState(
     () => localStorage.getItem(SIDEBAR_PINNED_KEY) === "Y"
   );
@@ -606,7 +592,7 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
   });
 
   useEffect(() => {
-    setIsDarkMode(applyTheme(getStoredTheme()));
+    applyTheme(getStoredThemeId());
 
     const handleThemeChange = (event) => {
       if (event.type === "storage" && event.key !== THEME_STORAGE_KEY) return;
@@ -616,8 +602,8 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
           ? event.newValue
           : event.detail?.theme;
 
-      if (nextTheme === "dark" || nextTheme === "light") {
-        setIsDarkMode(applyTheme(nextTheme));
+      if (nextTheme) {
+        applyTheme(nextTheme);
       }
     };
 
@@ -798,17 +784,11 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
               {isAllExpanded ? <FiMinimize2 /> : <FiMaximize2 />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const nextTheme = isDarkMode ? "light" : "dark";
-                setIsDarkMode(applyTheme(nextTheme));
-                broadcastThemeChange(nextTheme);
-              }}
-              className="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-300 hover:scale-105 active:scale-95"
-            >
-              {isDarkMode ? <FiSun /> : <FiMoon />}
-            </button>
+            <ThemePicker
+              align="left"
+              iconSize={16}
+              buttonClassName="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-300 hover:scale-105 active:scale-95"
+            />
           </div>
         </div>
       </div>

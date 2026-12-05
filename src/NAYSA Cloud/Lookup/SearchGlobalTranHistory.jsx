@@ -2342,13 +2342,15 @@ const handleExportConfirm = async (enteredFileName) => {
                   <input type="text" value={globalSearch} onChange={e => setGlobalSearch(e.target.value)}
                          placeholder="Quick Search..." className="w-full min-w-[120px] rounded-md border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 text-gray-900 dark:text-slate-100 placeholder:text-gray-400 dark:placeholder:text-slate-500 focus:ring-1 focus:ring-blue-300 dark:focus:ring-blue-500 outline-none h-8 md:w-48 px-3 text-xs" />
                 </div>
-                <label className="inline-flex h-8 shrink-0 cursor-pointer select-none items-center" title={isMaximized ? "Restore (Esc)" : "Maximize history"}>
-                  <input type="checkbox" checked={isMaximized} onChange={() => setIsMaximized((value) => !value)} className="sr-only" aria-label="Maximize history" />
-                  <span className={`relative h-8 w-[92px] rounded-full transition-colors ${isMaximized ? "bg-blue-600 text-white" : "bg-gray-300 text-gray-700"}`}>
-                    <span className={`absolute top-[2px] h-7 w-7 rounded-full bg-white shadow-md transition-all ${isMaximized ? "left-[62px]" : "left-[2px]"}`} />
-                    <span className={`absolute inset-0 flex items-center text-[11px] font-medium ${isMaximized ? "justify-start pl-2" : "justify-end pr-2"}`}>Maximize</span>
-                  </span>
-                </label>
+                {!isMobile && (
+                  <label className="hidden sm:inline-flex h-8 shrink-0 cursor-pointer select-none items-center" title={isMaximized ? "Restore (Esc)" : "Maximize history"}>
+                    <input type="checkbox" checked={isMaximized} onChange={() => setIsMaximized((value) => !value)} className="sr-only" aria-label="Maximize history" />
+                    <span className={`relative h-8 w-[92px] rounded-full transition-colors ${isMaximized ? "bg-blue-600 text-white" : "bg-gray-300 text-gray-700"}`}>
+                      <span className={`absolute top-[2px] h-7 w-7 rounded-full bg-white shadow-md transition-all ${isMaximized ? "left-[62px]" : "left-[2px]"}`} />
+                      <span className={`absolute inset-0 flex items-center text-[11px] font-medium ${isMaximized ? "justify-start pl-2" : "justify-end pr-2"}`}>Maximize</span>
+                    </span>
+                  </label>
+                )}
 
                 {isMobile && (
                   <div className="inline-flex overflow-hidden rounded-md border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-700 shadow-sm shrink-0">

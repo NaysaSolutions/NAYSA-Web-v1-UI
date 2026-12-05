@@ -1,0 +1,689 @@
+/* ============================================================================
+   NAYSA Cloud Multi-Theme System
+   - Zero overrides on default "Original" (light) theme (100% original UI).
+   - Comprehensive global styling for all Dark themes & Pastel/Neutral themes.
+   ============================================================================ */
+
+/* --- Classic / Neutral Tints --- */
+html[data-theme="soft-gray"] {
+  --naysa-bg: #e8ecf1;
+  --naysa-surface: #f8fafc;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #f1f5f9;
+  --naysa-header-from: #dbe3ed;
+  --naysa-header-to: #edf2f7;
+  --naysa-header-text: #1e293b;
+  --naysa-table-head: #e2e8f0;
+  --naysa-accent: #2563eb;
+  --naysa-accent-hover: #1d4ed8;
+  --naysa-accent-soft: #e2e8f0;
+  --naysa-border: #cbd5e1;
+}
+
+html[data-theme="warm-light"] {
+  --naysa-bg: #f5eddd;
+  --naysa-surface: #fdfaf4;
+  --naysa-card: #fffdf9;
+  --naysa-sidebar-bg: #faf4e8;
+  --naysa-header-from: #efe1c6;
+  --naysa-header-to: #f9f2e4;
+  --naysa-header-text: #451a03;
+  --naysa-table-head: #f0e4cd;
+  --naysa-accent: #b45309;
+  --naysa-accent-hover: #92400e;
+  --naysa-accent-soft: #fef3c7;
+  --naysa-border: #e5d5b7;
+}
+
+/* --- Dark Themes (Unified Semantic Tokens) --- */
+html.dark,
+html[data-theme="dark"] {
+  --naysa-bg: #0b0f19;
+  --naysa-surface: #111827;
+  --naysa-card: #161f30;
+  --naysa-sidebar-bg: #0f1624;
+  --naysa-input-bg: #1c273b;
+  --naysa-input-disabled: #131b2b;
+  --naysa-header-from: #1b2a44;
+  --naysa-header-to: #142036;
+  --naysa-header-text: #e2e8f0;
+  --naysa-table-head: #1e293b;
+  --naysa-accent: #2563eb;
+  --naysa-accent-hover: #1d4ed8;
+  --naysa-accent-soft: rgba(59, 130, 246, 0.16);
+  --naysa-border: #27344a;
+  --naysa-text: #f1f5f9;
+  --naysa-text-muted: #94a3b8;
+  --naysa-row-alt: rgba(255, 255, 255, 0.025);
+  --naysa-row-hover: rgba(59, 130, 246, 0.14);
+}
+
+html[data-theme="midnight-blue"] {
+  --naysa-bg: #091224;
+  --naysa-surface: #0f1c36;
+  --naysa-card: #132342;
+  --naysa-sidebar-bg: #0c172d;
+  --naysa-input-bg: #182c50;
+  --naysa-input-disabled: #101f3a;
+  --naysa-header-from: #173059;
+  --naysa-header-to: #102344;
+  --naysa-header-text: #e0f2fe;
+  --naysa-table-head: #19335c;
+  --naysa-accent: #0284c7;
+  --naysa-accent-hover: #0369a1;
+  --naysa-accent-soft: rgba(56, 189, 248, 0.16);
+  --naysa-border: #243d69;
+  --naysa-text: #f0f9ff;
+  --naysa-text-muted: #93b4d8;
+  --naysa-row-alt: rgba(186, 230, 253, 0.03);
+  --naysa-row-hover: rgba(56, 189, 248, 0.14);
+}
+
+html[data-theme="nord-dark"] {
+  --naysa-bg: #1b222d;
+  --naysa-surface: #212936;
+  --naysa-card: #263040;
+  --naysa-sidebar-bg: #1e2632;
+  --naysa-input-bg: #2d384b;
+  --naysa-input-disabled: #222b39;
+  --naysa-header-from: #2d394d;
+  --naysa-header-to: #242e3f;
+  --naysa-header-text: #eceff4;
+  --naysa-table-head: #313e52;
+  --naysa-accent: #3b82f6;
+  --naysa-accent-hover: #2563eb;
+  --naysa-accent-soft: rgba(96, 165, 250, 0.18);
+  --naysa-border: #3b485e;
+  --naysa-text: #eceff4;
+  --naysa-text-muted: #a5b4c8;
+  --naysa-row-alt: rgba(236, 239, 244, 0.025);
+  --naysa-row-hover: rgba(96, 165, 250, 0.14);
+}
+
+html[data-theme="forest-dark"] {
+  --naysa-bg: #0c1713;
+  --naysa-surface: #11211b;
+  --naysa-card: #152922;
+  --naysa-sidebar-bg: #0e1c17;
+  --naysa-input-bg: #1b342b;
+  --naysa-input-disabled: #12231d;
+  --naysa-header-from: #19382d;
+  --naysa-header-to: #122921;
+  --naysa-header-text: #d1fae5;
+  --naysa-table-head: #1c3d31;
+  --naysa-accent: #059669;
+  --naysa-accent-hover: #047857;
+  --naysa-accent-soft: rgba(16, 185, 129, 0.16);
+  --naysa-border: #244a3c;
+  --naysa-text: #ecfdf5;
+  --naysa-text-muted: #8fb8a8;
+  --naysa-row-alt: rgba(167, 243, 208, 0.025);
+  --naysa-row-hover: rgba(16, 185, 129, 0.14);
+}
+
+html[data-theme="royal-indigo"] {
+  --naysa-bg: #121024;
+  --naysa-surface: #181530;
+  --naysa-card: #1e1b3a;
+  --naysa-sidebar-bg: #15122a;
+  --naysa-input-bg: #262248;
+  --naysa-input-disabled: #191632;
+  --naysa-header-from: #292454;
+  --naysa-header-to: #1e1a40;
+  --naysa-header-text: #e0e7ff;
+  --naysa-table-head: #2e285e;
+  --naysa-accent: #6366f1;
+  --naysa-accent-hover: #4f46e5;
+  --naysa-accent-soft: rgba(129, 140, 248, 0.18);
+  --naysa-border: #38326e;
+  --naysa-text: #eef2ff;
+  --naysa-text-muted: #a5a8d4;
+  --naysa-row-alt: rgba(199, 210, 254, 0.025);
+  --naysa-row-hover: rgba(129, 140, 248, 0.15);
+}
+
+/* --- Pastel / Tinted Themes --- */
+html[data-theme="ocean-blue"] {
+  --naysa-bg: #e7f0f8;
+  --naysa-surface: #f5f9fd;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #eff6fc;
+  --naysa-header-from: #cbe1f5;
+  --naysa-header-to: #e4f0fb;
+  --naysa-header-text: #0c4a6e;
+  --naysa-table-head: #d9eaf8;
+  --naysa-accent: #0284c7;
+  --naysa-accent-hover: #0369a1;
+  --naysa-accent-soft: #e0f2fe;
+  --naysa-border: #bfd9ee;
+}
+
+html[data-theme="sage-green"] {
+  --naysa-bg: #eaf2e9;
+  --naysa-surface: #f6fbf5;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #f1f7f0;
+  --naysa-header-from: #cfe4cd;
+  --naysa-header-to: #e5f1e4;
+  --naysa-header-text: #14532d;
+  --naysa-table-head: #dcecd9;
+  --naysa-accent: #15803d;
+  --naysa-accent-hover: #166534;
+  --naysa-accent-soft: #dcfce7;
+  --naysa-border: #c5dcc3;
+}
+
+html[data-theme="lavender-mist"] {
+  --naysa-bg: #efeaf7;
+  --naysa-surface: #f9f7fd;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #f5f1fb;
+  --naysa-header-from: #ddd2f3;
+  --naysa-header-to: #ede7fa;
+  --naysa-header-text: #4c1d95;
+  --naysa-table-head: #e4dbf6;
+  --naysa-accent: #7c3aed;
+  --naysa-accent-hover: #6d28d9;
+  --naysa-accent-soft: #ede9fe;
+  --naysa-border: #d4c6ee;
+}
+
+html[data-theme="rose-blush"] {
+  --naysa-bg: #f9ebef;
+  --naysa-surface: #fef7f9;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #fcf2f5;
+  --naysa-header-from: #f5ced9;
+  --naysa-header-to: #fce5ec;
+  --naysa-header-text: #881337;
+  --naysa-table-head: #f7dbe3;
+  --naysa-accent: #e11d48;
+  --naysa-accent-hover: #be123c;
+  --naysa-accent-soft: #ffe4e6;
+  --naysa-border: #edc7d3;
+}
+
+html[data-theme="mint-lavender"] {
+  --naysa-bg: #e4f6ee;
+  --naysa-surface: #f4fcf8;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #eef9f4;
+  --naysa-header-from: #c2ebd9;
+  --naysa-header-to: #e0f5ec;
+  --naysa-header-text: #134e4a;
+  --naysa-table-head: #d2f0e3;
+  --naysa-accent: #0d9488;
+  --naysa-accent-hover: #0f766e;
+  --naysa-accent-soft: #ccfbf1;
+  --naysa-border: #b8e3d0;
+}
+
+html[data-theme="peach-lagoon"] {
+  --naysa-bg: #ffecdc;
+  --naysa-surface: #fff9f4;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #fff4ea;
+  --naysa-header-from: #fcd7ba;
+  --naysa-header-to: #ffead9;
+  --naysa-header-text: #7c2d12;
+  --naysa-table-head: #fde2cb;
+  --naysa-accent: #ea580c;
+  --naysa-accent-hover: #c2410c;
+  --naysa-accent-soft: #ffedd5;
+  --naysa-border: #f5cda9;
+}
+
+html[data-theme="aqua-splash-2027"] {
+  --naysa-bg: #d8f9f7;
+  --naysa-surface: #f1fefd;
+  --naysa-card: #ffffff;
+  --naysa-sidebar-bg: #e7fcfb;
+  --naysa-header-from: #aef0ec;
+  --naysa-header-to: #d7f8f6;
+  --naysa-header-text: #164e63;
+  --naysa-table-head: #c2f4f1;
+  --naysa-accent: #0891b2;
+  --naysa-accent-hover: #0e7490;
+  --naysa-accent-soft: #cffafe;
+  --naysa-border: #9de6e1;
+}
+
+/* ============================================================================
+   1. Shared Surface & Accent Application (All Non-Original Themes)
+   ============================================================================ */
+html[data-theme]:not([data-theme="light"]),
+html[data-theme]:not([data-theme="light"]) body,
+html[data-theme]:not([data-theme="light"]) #root,
+html[data-theme]:not([data-theme="light"]) #root > div,
+html[data-theme]:not([data-theme="light"]) main,
+html[data-theme]:not([data-theme="light"]) .min-h-screen.bg-gray-50,
+html[data-theme]:not([data-theme="light"]) .min-h-screen.bg-slate-50,
+html[data-theme]:not([data-theme="light"]) .global-tran-main-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-main-div-ui {
+  background-color: var(--naysa-bg) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .global-tran-header-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-subheader-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-tab-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-table-main-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-tab-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-table-main-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-table-main-sub-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-card-ui {
+  background-color: var(--naysa-card) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .global-tran-header-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-header-ui {
+  background-image: linear-gradient(to right, var(--naysa-header-from), var(--naysa-header-to)) !important;
+  color: var(--naysa-header-text) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .sidebar {
+  background-color: var(--naysa-sidebar-bg) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .naysa-navbar {
+  background-color: var(--naysa-surface) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+/* Table Headers */
+html[data-theme]:not([data-theme="light"]) .global-tran-thead-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-thead-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-thead-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-thead-div-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-tr-ui,
+html[data-theme]:not([data-theme="light"]) .global-lookup-thead-div-ui,
+html[data-theme]:not([data-theme="light"]) thead.bg-blue-100,
+html[data-theme]:not([data-theme="light"]) thead.bg-blue-200,
+html[data-theme]:not([data-theme="light"]) thead.bg-blue-300 {
+  background-color: var(--naysa-table-head) !important;
+  color: var(--naysa-header-text) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .global-tran-thead-div-ui th,
+html[data-theme]:not([data-theme="light"]) .global-ref-thead-div-ui th,
+html[data-theme]:not([data-theme="light"]) .global-lookup-thead-div-ui th,
+html[data-theme]:not([data-theme="light"]) th.global-tran-th-ui.sticky,
+html[data-theme]:not([data-theme="light"]) th.bg-blue-300,
+html[data-theme]:not([data-theme="light"]) th.bg-blue-200,
+html[data-theme]:not([data-theme="light"]) th.bg-blue-100 {
+  background-color: var(--naysa-table-head) !important;
+  color: var(--naysa-header-text) !important;
+}
+
+/* Table Row Hover */
+html[data-theme]:not([data-theme="light"]) .global-tran-tr-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-lookup-tr-ui:hover {
+  background-color: var(--naysa-accent-soft) !important;
+}
+
+/* Primary & Action Buttons, File-Upload Labels, Links & Solid Blue Indicators */
+html[data-theme]:not([data-theme="light"]) .global-tran-btn-primary-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-btn-primary-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-tab-footer-button-add-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-button-generateGL,
+html[data-theme]:not([data-theme="light"]) .global-tran-button-lookup,
+html[data-theme]:not([data-theme="light"]) .global-tran-textbox-button-search-enabled-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-textbox-button-search-enabled-ui,
+html[data-theme]:not([data-theme="light"]) .global-lookup-td-button-add-ui,
+html[data-theme]:not([data-theme="light"]) .global-lookup-apply-button-ui,
+html[data-theme]:not([data-theme="light"]) .global-lookup-footer-button-prevnext-ui,
+html[data-theme]:not([data-theme="light"]) .bg-blue-600:not([data-theme-swatch]):not([data-theme-swatch] *),
+html[data-theme]:not([data-theme="light"]) .bg-blue-500:not([data-theme-swatch]):not([data-theme-swatch] *),
+html[data-theme]:not([data-theme="light"]) .bg-blue-400:not([data-theme-swatch]):not([data-theme-swatch] *),
+html[data-theme]:not([data-theme="light"]) .bg-blue-700:not([data-theme-swatch]):not([data-theme-swatch] *),
+html[data-theme]:not([data-theme="light"]) .global-tran-textbox-button-search-disabled-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-textbox-button-search-disabled-ui {
+  background-color: var(--naysa-accent) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) button.bg-blue-600,
+html[data-theme]:not([data-theme="light"]) button.bg-blue-500,
+html[data-theme]:not([data-theme="light"]) button.bg-blue-400,
+html[data-theme]:not([data-theme="light"]) button.bg-blue-700,
+html[data-theme]:not([data-theme="light"]) button.bg-green-600,
+html[data-theme]:not([data-theme="light"]) button.bg-green-700,
+html[data-theme]:not([data-theme="light"]) button.bg-emerald-600,
+html[data-theme]:not([data-theme="light"]) label.bg-blue-600,
+html[data-theme]:not([data-theme="light"]) label.bg-blue-500,
+html[data-theme]:not([data-theme="light"]) label.bg-blue-700,
+html[data-theme]:not([data-theme="light"]) a.bg-blue-600,
+html[data-theme]:not([data-theme="light"]) a.bg-blue-500,
+html[data-theme]:not([data-theme="light"]) a.bg-blue-700 {
+  background-color: var(--naysa-accent) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .global-tran-btn-primary-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-ref-btn-primary-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-tran-tab-footer-button-add-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-tran-button-generateGL:hover,
+html[data-theme]:not([data-theme="light"]) .global-tran-button-lookup:hover,
+html[data-theme]:not([data-theme="light"]) .global-tran-textbox-button-search-enabled-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-ref-textbox-button-search-enabled-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-lookup-td-button-add-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-lookup-apply-button-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-lookup-footer-button-prevnext-ui:hover,
+html[data-theme]:not([data-theme="light"]) button.bg-blue-600:hover,
+html[data-theme]:not([data-theme="light"]) button.bg-blue-500:hover,
+html[data-theme]:not([data-theme="light"]) button.bg-blue-700:hover,
+html[data-theme]:not([data-theme="light"]) button.bg-green-600:hover,
+html[data-theme]:not([data-theme="light"]) button.bg-green-700:hover,
+html[data-theme]:not([data-theme="light"]) button.bg-emerald-600:hover,
+html[data-theme]:not([data-theme="light"]) label.bg-blue-600:hover,
+html[data-theme]:not([data-theme="light"]) label.bg-blue-500:hover,
+html[data-theme]:not([data-theme="light"]) label.bg-blue-700:hover,
+html[data-theme]:not([data-theme="light"]) a.bg-blue-600:hover,
+html[data-theme]:not([data-theme="light"]) a.bg-blue-500:hover,
+html[data-theme]:not([data-theme="light"]) a.bg-blue-700:hover {
+  background-color: var(--naysa-accent-hover) !important;
+}
+
+/* Sidebar Hover & Active Gradient Harmony */
+html[data-theme]:not([data-theme="light"]) .sidebar button:hover,
+html[data-theme]:not([data-theme="light"]) .sidebar a:hover {
+  background-image: none !important;
+  background-color: var(--naysa-accent-soft) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .sidebar .from-blue-100,
+html[data-theme]:not([data-theme="light"]) .sidebar .from-blue-50 {
+  background-image: none !important;
+  background-color: var(--naysa-accent-soft) !important;
+}
+
+/* Soft Row Action Buttons */
+html[data-theme]:not([data-theme="light"]) .global-tran-td-button-add-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-td-button-edit-ui,
+html[data-theme]:not([data-theme="light"]) .global-ref-td-button-edit-ui-mobile {
+  background-color: var(--naysa-accent-soft) !important;
+  border-color: var(--naysa-border) !important;
+  color: var(--naysa-accent) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .global-tran-td-button-add-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-ref-td-button-edit-ui:hover,
+html[data-theme]:not([data-theme="light"]) .global-ref-td-button-edit-ui-mobile:hover {
+  background-color: var(--naysa-accent) !important;
+  border-color: var(--naysa-accent) !important;
+  color: #ffffff !important;
+}
+
+/* Section Tabs, Active Underlines & Total Labels */
+html[data-theme]:not([data-theme="light"]) .global-tran-tab-text_active-ui {
+  color: var(--naysa-accent) !important;
+  border-bottom-color: var(--naysa-accent) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .global-tran-tab-footer-total-label-ui,
+html[data-theme]:not([data-theme="light"]) .global-lookup-headertext-ui,
+html[data-theme]:not([data-theme="light"]) .global-tran-stat-text-finalized-ui {
+  color: var(--naysa-accent) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) .border-blue-600,
+html[data-theme]:not([data-theme="light"]) .border-blue-500,
+html[data-theme]:not([data-theme="light"]) .border-blue-700,
+html[data-theme]:not([data-theme="light"]) .border-b-blue-600,
+html[data-theme]:not([data-theme="light"]) .border-b-blue-500,
+html[data-theme]:not([data-theme="light"]) .border-b-blue-700 {
+  border-color: var(--naysa-accent) !important;
+}
+
+/* Active tab ::before / ::after indicator bars (e.g. before:bg-blue-700) */
+html[data-theme]:not([data-theme="light"]) [class*="before:bg-blue-"]::before,
+html[data-theme]:not([data-theme="light"]) [class*="after:bg-blue-"]::after {
+  background-color: var(--naysa-accent) !important;
+}
+
+/* Soft hover tints on tabs & buttons using hover:bg-blue-50 / hover:text-blue-700 */
+html[data-theme]:not([data-theme="light"]) [class*="hover:bg-blue-50"]:hover,
+html[data-theme]:not([data-theme="light"]) [class*="hover:bg-blue-100"]:hover {
+  background-color: var(--naysa-accent-soft) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) [class*="hover:text-blue-"]:hover {
+  color: var(--naysa-accent) !important;
+}
+
+/* Preserve transparent arc sides on rotating spinners */
+html[data-theme]:not([data-theme="light"]) .border-t-transparent {
+  border-top-color: transparent !important;
+}
+html[data-theme]:not([data-theme="light"]) .border-r-transparent {
+  border-right-color: transparent !important;
+}
+html[data-theme]:not([data-theme="light"]) .border-b-transparent {
+  border-bottom-color: transparent !important;
+}
+html[data-theme]:not([data-theme="light"]) .border-l-transparent {
+  border-left-color: transparent !important;
+}
+
+html[data-theme]:not([data-theme="light"]) button .border-blue-400,
+html[data-theme]:not([data-theme="light"]) button .border-blue-500,
+html[data-theme]:not([data-theme="light"]) .border-l.border-blue-400,
+html[data-theme]:not([data-theme="light"]) .border-l.border-blue-500 {
+  border-color: rgba(255, 255, 255, 0.3) !important;
+}
+
+/* Input Focus Border */
+html[data-theme]:not([data-theme="light"]) .global-tran-textbox-ui:focus,
+html[data-theme]:not([data-theme="light"]) .global-ref-textbox-ui:focus,
+html[data-theme]:not([data-theme="light"]) .global-ref-textbox-enabled:focus,
+html[data-theme]:not([data-theme="light"]) .global-tran-textbox-remarks-ui:focus,
+html[data-theme]:not([data-theme="light"]) .global-ref-textbox-remarks-ui:focus {
+  border-color: var(--naysa-accent) !important;
+}
+
+/* Harmonize primary blue text accents on non-blue pastel/warm themes */
+html[data-theme="warm-light"] .text-blue-600,
+html[data-theme="warm-light"] .text-blue-700,
+html[data-theme="warm-light"] .text-blue-800,
+html[data-theme="warm-light"] .text-blue-900,
+html[data-theme="sage-green"] .text-blue-600,
+html[data-theme="sage-green"] .text-blue-700,
+html[data-theme="sage-green"] .text-blue-800,
+html[data-theme="sage-green"] .text-blue-900,
+html[data-theme="lavender-mist"] .text-blue-600,
+html[data-theme="lavender-mist"] .text-blue-700,
+html[data-theme="lavender-mist"] .text-blue-800,
+html[data-theme="lavender-mist"] .text-blue-900,
+html[data-theme="rose-blush"] .text-blue-600,
+html[data-theme="rose-blush"] .text-blue-700,
+html[data-theme="rose-blush"] .text-blue-800,
+html[data-theme="rose-blush"] .text-blue-900,
+html[data-theme="mint-lavender"] .text-blue-600,
+html[data-theme="mint-lavender"] .text-blue-700,
+html[data-theme="mint-lavender"] .text-blue-800,
+html[data-theme="mint-lavender"] .text-blue-900,
+html[data-theme="peach-lagoon"] .text-blue-600,
+html[data-theme="peach-lagoon"] .text-blue-700,
+html[data-theme="peach-lagoon"] .text-blue-800,
+html[data-theme="peach-lagoon"] .text-blue-900,
+html[data-theme="aqua-splash-2027"] .text-blue-600,
+html[data-theme="aqua-splash-2027"] .text-blue-700,
+html[data-theme="aqua-splash-2027"] .text-blue-800,
+html[data-theme="aqua-splash-2027"] .text-blue-900 {
+  color: var(--naysa-accent) !important;
+}
+
+/* Harmonize soft blue tinted backgrounds on custom themes */
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .bg-blue-50,
+html[data-theme]:not([data-theme="light"]):not([data-theme="dark"]) .bg-blue-100 {
+  background-color: var(--naysa-accent-soft) !important;
+}
+
+/* ============================================================================
+   2. Comprehensive Dark Mode Polish (All 5 Dark Themes: html.dark)
+   Fixes bright white cards/inputs, floating label boxes, black table text,
+   unreadable dark text, and harsh borders globally.
+   ============================================================================ */
+html.dark {
+  color-scheme: dark;
+  color: var(--naysa-text);
+}
+
+html.dark body {
+  color: var(--naysa-text) !important;
+}
+
+/* Cards, Toolbars, Dialogs & Light Surface Panels */
+html.dark .bg-white:not([data-theme-swatch]):not([data-theme-swatch] *),
+html.dark .bg-white\/70:not([data-theme-swatch]),
+html.dark .bg-white\/90:not([data-theme-swatch]),
+html.dark .bg-gray-50:not([data-theme-swatch]),
+html.dark .bg-slate-50:not([data-theme-swatch]) {
+  background-color: var(--naysa-card) !important;
+}
+
+html.dark .bg-gray-100:not([data-theme-swatch]),
+html.dark .bg-slate-100:not([data-theme-swatch]) {
+  background-color: var(--naysa-surface) !important;
+}
+
+/* Subtle Consistent Dark Borders */
+html.dark .border-gray-100,
+html.dark .border-gray-200,
+html.dark .border-gray-300,
+html.dark .border-gray-400,
+html.dark .border-slate-100,
+html.dark .border-slate-200,
+html.dark .border-slate-300 {
+  border-color: var(--naysa-border) !important;
+}
+
+/* Readable Text Colors on Dark Surfaces */
+html.dark .text-black,
+html.dark .text-gray-900,
+html.dark .text-gray-800,
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-slate-700,
+html.dark .text-gray-700 {
+  color: var(--naysa-text) !important;
+}
+
+html.dark .text-gray-600,
+html.dark .text-gray-500,
+html.dark .text-slate-600,
+html.dark .text-slate-500 {
+  color: var(--naysa-text-muted) !important;
+}
+
+html.dark .text-blue-900,
+html.dark .text-blue-800,
+html.dark .text-blue-700,
+html.dark .text-blue-600 {
+  color: #93c5fd !important;
+}
+
+html[data-theme="forest-dark"] .text-blue-900,
+html[data-theme="forest-dark"] .text-blue-800,
+html[data-theme="forest-dark"] .text-blue-700,
+html[data-theme="forest-dark"] .text-blue-600,
+html[data-theme="forest-dark"] .global-tran-tab-text_active-ui,
+html[data-theme="forest-dark"] .global-tran-tab-footer-total-label-ui {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="royal-indigo"] .text-blue-900,
+html[data-theme="royal-indigo"] .text-blue-800,
+html[data-theme="royal-indigo"] .text-blue-700,
+html[data-theme="royal-indigo"] .text-blue-600,
+html[data-theme="royal-indigo"] .global-tran-tab-text_active-ui,
+html[data-theme="royal-indigo"] .global-tran-tab-footer-total-label-ui {
+  color: #a5b4fc !important;
+}
+
+/* Inputs, Selects, Textareas & Floating Labels */
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html.dark select,
+html.dark textarea,
+html.dark .global-tran-textbox-ui,
+html.dark .global-ref-textbox-ui,
+html.dark .global-ref-textbox-enabled,
+html.dark .global-tran-textbox-remarks-ui,
+html.dark .global-ref-textbox-remarks-ui {
+  background-color: var(--naysa-input-bg) !important;
+  color: var(--naysa-text) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: var(--naysa-text-muted) !important;
+  opacity: 0.75;
+}
+
+html.dark input:disabled,
+html.dark select:disabled,
+html.dark textarea:disabled,
+html.dark input[readonly],
+html.dark textarea[readonly] {
+  background-color: var(--naysa-input-disabled) !important;
+  color: var(--naysa-text-muted) !important;
+}
+
+html.dark .global-tran-floating-label,
+html.dark .global-tran-floating-label-remarks,
+html.dark .global-tran-floating-label-remarks-disabled,
+html.dark .global-ref-floating-label,
+html.dark .global-ref-label-enabled,
+html.dark .global-ref-label-disabled {
+  background-color: var(--naysa-card) !important;
+  color: var(--naysa-text-muted) !important;
+}
+
+/* Table Body Rows (Fixes dark:text-black and white cells) */
+html.dark table tbody tr,
+html.dark .global-tran-tr-ui,
+html.dark .global-lookup-tr-ui {
+  background-color: var(--naysa-card) !important;
+  color: var(--naysa-text) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+html.dark table tbody tr:nth-child(even) {
+  background-color: var(--naysa-row-alt) !important;
+}
+
+html.dark table tbody tr:hover,
+html.dark .global-tran-tr-ui:hover,
+html.dark .global-lookup-tr-ui:hover {
+  background-color: var(--naysa-row-hover) !important;
+  color: var(--naysa-text) !important;
+}
+
+html.dark table tbody td,
+html.dark .global-tran-td-ui,
+html.dark .global-ref-td-ui {
+  color: var(--naysa-text) !important;
+  border-color: var(--naysa-border) !important;
+}
+
+/* MUI Dialog / Paper & Autocomplete in Dark Mode */
+html.dark .MuiPaper-root {
+  background-color: var(--naysa-card) !important;
+  color: var(--naysa-text) !important;
+}
+
+html.dark .MuiOutlinedInput-notchedOutline {
+  border-color: var(--naysa-border) !important;
+}
+
+html.dark .MuiInputBase-input {
+  color: var(--naysa-text) !important;
+}
+
+/* Sidebar Gradient Header in Dark Mode */
+html.dark .sidebar > div:first-child {
+  background-image: linear-gradient(to right, var(--naysa-surface), var(--naysa-sidebar-bg)) !important;
+  border-color: var(--naysa-border) !important;
+}
