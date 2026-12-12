@@ -46,6 +46,7 @@ export const pageRegistry = {
   PRApprovalModal: lazyPage(() => import("./NAYSA Cloud/Approval/PRApprovalModal.jsx")),
   JOApprovalModal: lazyPage(() => import("./NAYSA Cloud/Approval/JOApprovalModal.jsx")),
   POApprovalModal: lazyPage(() => import("./NAYSA Cloud/Approval/POApprovalModal.jsx")),
+  SOApprovalModal: lazyPage(() => import("./NAYSA Cloud/Approval/SOApprovalModal.jsx")),
   CANApprovalModal: lazyPage(() => import("./NAYSA Cloud/Approval/CANApprovalModal.jsx")),
   ApprovalMatrixModal: lazyPage(() => import("./NAYSA Cloud/Approval/GlobalApprovalMatrix.jsx")),
   PO: lazyPage(() => import("./NAYSA Cloud/Module/Main Module/Purchasing/PO.jsx")),

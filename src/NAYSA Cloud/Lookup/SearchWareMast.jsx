@@ -277,7 +277,7 @@ const WarehouseLookupModal = ({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {filtered.length > 0 ? (
                   filtered.map((row, index) => {
                     const rowKey = getRowKey(row);

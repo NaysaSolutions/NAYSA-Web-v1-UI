@@ -189,7 +189,7 @@ const SearchCOAClassRef = ({ isOpen, onClose, source }) => {
                   </tr>
                 </thead>
 
-                <tbody className="bg-white divide-y divide-gray-200">
+                <tbody className="lookup-row-separators bg-white">
                   {filtered.length ? (
                     filtered.map((r, idx) => (
                       <tr

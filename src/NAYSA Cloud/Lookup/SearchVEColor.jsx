@@ -119,7 +119,7 @@ const VEColorLookupModal = ({ isOpen, onClose, title = "Search Vehicle Color", i
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {rows.length ? rows.map((color, index) => (
                   <tr key={color.code || index} onClick={() => onClose(color)} className="group hover:bg-blue-50 cursor-pointer transition-colors">
                     <td className="global-lookup-td-ui font-bold">{color.code}</td>

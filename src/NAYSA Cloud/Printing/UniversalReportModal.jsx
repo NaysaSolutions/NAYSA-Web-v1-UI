@@ -10,6 +10,7 @@ import {
   faFileExcel,
   faFileCsv,
   faFileLines,
+  faFilePdf,
   faChevronLeft,
   faChevronRight,
   faFileAlt,
@@ -19,7 +20,7 @@ import {
 import Swal from "sweetalert2";
 
 // --- Project Imports ---
-import { fetchData, postRequest } from "@/NAYSA Cloud/Configuration/BaseURL";
+import { apiClient, fetchData, postRequest } from "@/NAYSA Cloud/Configuration/BaseURL";
 import { useSwalErrorAlert } from "@/NAYSA Cloud/Global/behavior.jsx";
 import { useTopUserRow, useTopHSRptRow } from "@/NAYSA Cloud/Global/top1RefTable";
 import {
@@ -234,6 +235,7 @@ const THEME = {
 
 const getReportTypeIcon = (type) => {
   switch (String(type || "").toUpperCase()) {
+    case "PDF": return faFilePdf;
     case "EXCEL": return faFileExcel;
     case "CSV":   return faFileCsv;
     default:      return faFileLines;
@@ -682,7 +684,7 @@ const UniversalReportModal = ({ isOpen, onClose, userCode, module = "AP" }) => {
       if (module === "BIR") {
         const reportType = String(filters.reportType || "TEXT").toUpperCase();
         const dataRows = rawRows
-          .filter(row => reportType === "TEXT" || !row?.reportGroup || row?.reportGroup === "Data")
+          .filter(row => ["TEXT", "PDF"].includes(reportType) || !row?.reportGroup || row?.reportGroup === "Data")
           .map(({ reportGroup, reportType: ignoredReportType, ...row }) => row);
 
         if (requestedAction === "preview") {
@@ -700,6 +702,24 @@ const UniversalReportModal = ({ isOpen, onClose, userCode, module = "AP" }) => {
             rows: dataRows,
             columns: colConfig || [],
           });
+          return response;
+        }
+
+        if (reportType === "PDF") {
+          if (!dataRows.length) {
+            useSwalErrorAlert("BIR Books PDF", "No records found for the selected filters.");
+            return response;
+          }
+          const fileName = buildBIRFileName(selectedReportName, filters.sCutOff, filters.eCutOff, "pdf");
+          const pdfResponse = await apiClient.post("/generateBIRBooks", {
+            outputFormat: "PDF",
+            text: convertRowsToTxt(dataRows),
+            fileName,
+            paper: filters.pdfPaper || "Letter",
+            orientation: filters.pdfOrientation || "Landscape",
+            fontSize: Number(filters.pdfFontSize || 0),
+          }, { responseType: "blob" });
+          downloadBlobFile(pdfResponse.data, fileName, "application/pdf");
           return response;
         }
 
@@ -760,7 +780,18 @@ const UniversalReportModal = ({ isOpen, onClose, userCode, module = "AP" }) => {
 
       return response;
     },
-    onError: (e) => Swal.fire("Error", e.message || "Failed to generate report.", "error"),
+    onError: async (e) => {
+      let message = e.response?.data?.message || e.message || "Failed to generate report.";
+      if (e.response?.data instanceof Blob) {
+        try {
+          const error = JSON.parse(await e.response.data.text());
+          message = error.message || message;
+        } catch {
+          message = "Unable to generate the PDF report.";
+        }
+      }
+      useSwalErrorAlert("Report Generation", message);
+    },
   });
 
   const filteredReports = useMemo(() =>
@@ -1056,11 +1087,36 @@ const UniversalReportModal = ({ isOpen, onClose, userCode, module = "AP" }) => {
                               <option value="TEXT">Text File (.txt)</option>
                               <option value="CSV">CSV File (.csv)</option>
                               <option value="EXCEL">Excel File (.xlsx)</option>
+                              <option value="PDF">PDF File (.pdf)</option>
                             </select>
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 pointer-events-none">
                               <FontAwesomeIcon icon={faChevronRight} className="text-[9px]" />
                             </span>
                           </div>
+                        </>
+                      )}
+
+                      {config.hasReportType && filters.reportType === "PDF" && (
+                        <>
+                          <label className="text-[10px] font-semibold uppercase text-gray-400" htmlFor="bir-pdf-paper">Page Size</label>
+                          <select id="bir-pdf-paper" value={filters.pdfPaper || "Letter"}
+                            onChange={e => updateFilters({ pdfPaper: e.target.value })}
+                            className="w-full rounded-xl border border-gray-200 bg-gray-50 p-2.5 text-xs">
+                            <option value="Letter">Letter (Short Bond)</option><option value="A4">A4</option><option value="Legal">Legal</option>
+                          </select>
+                          <label className="text-[10px] font-semibold uppercase text-gray-400" htmlFor="bir-pdf-orientation">Orientation</label>
+                          <select id="bir-pdf-orientation" value={filters.pdfOrientation || "Landscape"}
+                            onChange={e => updateFilters({ pdfOrientation: e.target.value })}
+                            className="w-full rounded-xl border border-gray-200 bg-gray-50 p-2.5 text-xs">
+                            <option value="Landscape">Landscape</option><option value="Portrait">Portrait</option>
+                          </select>
+                          <label className="text-[10px] font-semibold uppercase text-gray-400" htmlFor="bir-pdf-font">Font Size (maximum)</label>
+                          <select id="bir-pdf-font" value={filters.pdfFontSize || 0}
+                            onChange={e => updateFilters({ pdfFontSize: Number(e.target.value) })}
+                            className="w-full rounded-xl border border-gray-200 bg-gray-50 p-2.5 text-xs">
+                            <option value={0}>Auto Fit</option>
+                            {[8, 10, 12, 14, 16].map(size => <option key={size} value={size}>{size}</option>)}
+                          </select>
                         </>
                       )}
 

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBuilding,
@@ -158,6 +158,7 @@ function IncomeExpenseReport({
   activeView = "perMonth",
   onActiveViewChange,
 }) {
+  const [maximized, setMaximized] = useState(false);
   const reportViews = useMemo(
     () =>
       view?.reportData || {
@@ -179,7 +180,7 @@ function IncomeExpenseReport({
   }
 
   const selectedView = reportViews[activeView] || { columns: [], rows: [] };
-  if (!selectedView.rows.length) {
+  if (!maximized && !selectedView.rows.length) {
     return (
       <NoRecordsState
         title="No records found"
@@ -216,6 +217,9 @@ function IncomeExpenseReport({
           key={`incExp-${activeView}-${view.loadedAt || "idle"}`}
           columns={selectedView.columns}
           data={selectedView.rows}
+          maximized={maximized}
+          onMaximizedChange={setMaximized}
+          maximizedToolbar={<ReportViewTabs activeView={activeView} onChange={onActiveViewChange} className="sm:w-fit" />}
           itemsPerPage={50}
           showGroupBy={false}
           rightActionLabel={null}

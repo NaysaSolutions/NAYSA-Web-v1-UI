@@ -141,7 +141,7 @@ const RFPCodeLookupModal = ({ isOpen, onClose, activeOnly = true }) => {
                 </tr>
               </thead>
 
-              <tbody className="divide-y">
+              <tbody className="lookup-row-separators">
                 {filtered.length ? (
                   filtered.map((row, index) => (
                     <tr

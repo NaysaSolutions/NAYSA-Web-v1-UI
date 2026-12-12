@@ -494,7 +494,7 @@ const SearchBillTermRef = ({ isOpen, onClose }) => {
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {paginatedData.length > 0 ? (
                   paginatedData.map((term, index) => (
                     <tr

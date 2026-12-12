@@ -177,7 +177,7 @@ const BillCodeLookupModal = ({
                                     ))}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="lookup-row-separators">
                                 {paginatedData.length > 0 ? paginatedData.map((item, index) => (
                                     <tr 
                                         key={item.billCode || index}

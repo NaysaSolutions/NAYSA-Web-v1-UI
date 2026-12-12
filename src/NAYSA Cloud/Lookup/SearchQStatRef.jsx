@@ -457,7 +457,7 @@ const QstatLookupModal = ({ isOpen, onClose, customParam }) => {
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {paginatedData.length > 0 ? (
                   paginatedData.map((qstat, index) => (
                     <tr

@@ -951,7 +951,7 @@ const SearchWOIS = ({
                   </tr>
                 </thead>
 
-                <tbody>
+                <tbody className="lookup-row-separators">
                   {filteredWorkOrders.map((row, index) => {
                     const selected =
                       selectedWO &&
@@ -1087,7 +1087,7 @@ const SearchWOIS = ({
                     </tr>
                   </thead>
 
-                  <tbody>
+                  <tbody className="lookup-row-separators">
                     {issueItems.map((row, index) => {
                       const selected =
                         selectedItem &&
@@ -1228,7 +1228,7 @@ const SearchWOIS = ({
                     </tr>
                   </thead>
 
-                  <tbody>
+                  <tbody className="lookup-row-separators">
                     {displayedInventoryRows.map((row, index) => {
                       const selected = selectedInventoryIndex === index;
 

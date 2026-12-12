@@ -139,7 +139,7 @@ const HSDocLookupModal = ({ isOpen, onClose, allowedDocCodes }) => {
                                         ))}
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody className="lookup-row-separators">
                                     {filtered.length > 0 ? filtered.map((doc, index) => (
                                         <tr 
                                             key={index}

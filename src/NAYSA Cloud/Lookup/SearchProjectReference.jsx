@@ -78,7 +78,7 @@ const SearchProjectReference = ({ isOpen, onClose, title, rows = [], codeKey, na
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="lookup-row-separators">
               {filteredRows.length ? filteredRows.map((row, index) => (
                 <tr key={`${row?.[codeKey]}-${index}`} onClick={() => close(row)} className="cursor-pointer hover:bg-blue-50">
                   <td className="w-[180px] px-4 py-2 text-xs font-bold text-slate-600">{row?.[codeKey]}</td>

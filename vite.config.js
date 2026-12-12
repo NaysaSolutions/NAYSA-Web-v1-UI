@@ -23,6 +23,7 @@ export default defineConfig({
     },
   },
   define: {
+    __APP_RELEASE__: JSON.stringify('v26.08'),
     __APP_VERSION__: JSON.stringify(appVersion),
     __APP_PUBLISHED_MACHINE__: JSON.stringify(publishedMachine),
   },

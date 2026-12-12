@@ -672,7 +672,7 @@ const ItemMastLookupModal = ({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+              <tbody className="lookup-row-separators">
                 {visibleRows.length > 0 ? (
                   visibleRows.map((item, idx) => {
                     const rowKey = getRowUniqueKey(item);

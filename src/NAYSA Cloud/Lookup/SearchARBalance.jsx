@@ -245,7 +245,7 @@ const renderSortIcon = (column) => {
                                     </tr>
                                 </thead>
 
-                                <tbody className="bg-white divide-y divide-gray-200">
+                                <tbody className="lookup-row-separators bg-white">
                                     {paginatedData.length > 0 ? (
                                         paginatedData.map((data, index) => (
                                             <tr key={index} className="hover:bg-blue-50 text-xs">

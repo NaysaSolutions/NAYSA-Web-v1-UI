@@ -269,7 +269,7 @@ const BOMReferenceLookupModal = ({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {filteredAndSorted.length > 0 ? (
                   filteredAndSorted.map((bom, index) => (
                     <tr

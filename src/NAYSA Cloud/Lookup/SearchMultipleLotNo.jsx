@@ -112,7 +112,7 @@ const LotSplitModal = ({ modal, onClose, onSave }) => {
                 </tr>
               </thead>
 
-              <tbody>
+              <tbody className="lookup-row-separators">
                 {rows.map((row, index) => (
                   <tr key={index} className="border-t">
                     <td className="p-2">

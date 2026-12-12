@@ -61,7 +61,7 @@ export default function APAdvancePOLookupModal({ rows, onSelect, onClose }) {
                 </div>
               </th><th className="global-lookup-th-ui text-right"><span className="global-lookup-th-text-ui">Balance</span></th></tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="lookup-row-separators">
               {filteredRows.map(row => (
                 <tr key={row.groupId} className="hover:bg-blue-50 cursor-pointer" onClick={() => onSelect(row)}>
                   <td className="global-lookup-td-ui font-bold">

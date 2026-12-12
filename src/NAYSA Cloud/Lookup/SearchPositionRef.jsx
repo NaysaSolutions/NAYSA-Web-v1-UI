@@ -100,7 +100,7 @@ const PositionLookupModal = ({ isOpen, onClose, title = "Search Position Code", 
                   </th>
                 ))}
               </tr></thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {paginatedData.length ? paginatedData.map((position, index) => {
                   const checked = tempSelected.includes(position.posCode);
                   return <tr key={position.posCode || index} onClick={() => multiSelect ? togglePosition(position.posCode) : onClose(position)} className={`group cursor-pointer transition-colors hover:bg-blue-50 ${checked ? "bg-blue-50/50" : ""}`}>

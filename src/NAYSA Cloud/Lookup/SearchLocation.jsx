@@ -144,7 +144,7 @@ const LocationLookupModal = ({ isOpen, onClose, filter = "ActiveAll", whCode = "
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {filtered.length > 0 ? (
                   filtered.map((row, index) => (
                     <tr

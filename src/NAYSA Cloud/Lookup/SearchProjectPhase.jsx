@@ -134,7 +134,7 @@ const SearchProjectPhase = ({ isOpen, onClose, title = "Select Project Phase" })
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="lookup-row-separators bg-white">
                 {filteredRows.length ? filteredRows.map((row, index) => (
                   <tr key={`${row.phaseCode}-${index}`} onClick={() => handleClose(row)} className="group cursor-pointer transition-colors hover:bg-blue-50">
                     <td className="w-[180px] px-4 py-2 text-xs font-bold text-slate-600">{row.phaseCode}</td>

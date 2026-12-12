@@ -1,4 +1,5 @@
 import DocumentStatusTrigger from "@/NAYSA Cloud/Approval/DocumentStatusTrigger.jsx";
+import GlobalApprovalStatus from "@/NAYSA Cloud/Approval/GlobalApprovalStatus.jsx";
 import { useState, useEffect,useRef,useCallback } from "react";
 import Swal from 'sweetalert2';
 import { useNavigate,useLocation  } from "react-router-dom";
@@ -150,6 +151,9 @@ const SO = () => {
   const [addressEditorOpen, setAddressEditorOpen] = useState(false);
   const [addressDraft, setAddressDraft] = useState("");
   const [topTab, setTopTab] = useState("details"); // "details" | "history"
+  const [approvalSnapshot, setApprovalSnapshot] = useState(null);
+  const [showApprovalStatus, setShowApprovalStatus] = useState(false);
+  const [notifyingApproval, setNotifyingApproval] = useState(false);
   const { resetFlag } = useReset();
   const [focusedCell, setFocusedCell] = useState(null); // { index: number, field: string }
   const docType = docTypes.SO;
@@ -342,6 +346,39 @@ const SO = () => {
   //Status Global Setup
   const displayStatus = status || 'OPEN';
   const normalizedDocumentStatus = String(displayStatus).trim().toUpperCase();
+  const approval = approvalSnapshot?.tranId === documentID ? approvalSnapshot.data : null;
+  const canNotifyApproval = Boolean(approval?.canNotify && !isViewDocument && normalizedDocumentStatus === "OPEN");
+
+  useEffect(() => {
+    if (!documentID) return undefined;
+    const controller = new AbortController();
+    apiClient.get("/transactionApprovalStatus", {
+      params: { docCode: "SO", tranId: documentID },
+      signal: controller.signal,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setApprovalSnapshot({ tranId: documentID, data: data.data });
+    }).catch(() => {
+      if (!controller.signal.aborted) setApprovalSnapshot(null);
+    });
+    return () => controller.abort();
+  }, [documentID, documentStatus, showApprovalStatus]);
+
+  const handleApprovalNotify = async () => {
+    if (!canNotifyApproval || notifyingApproval) return;
+    setNotifyingApproval(true);
+    try {
+      const confirmation = await useSwalProceedConfirm("Notify Approver?", `Notify the next approver for SO ${documentNo}?`, "Yes, notify");
+      if (!confirmation?.isConfirmed) return;
+      await apiClient.post("/approveSO", { tranId: documentID, approvalAction: "Notify" });
+      useSwalSuccessAlert("Approver Notified", "The notification was sent to the eligible SO approver.");
+    } catch (error) {
+      useSwalErrorAlert("SO Notify", error.response?.status === 422
+        ? "No eligible approver could be notified for this sales order."
+        : "Unable to notify the approver.");
+    } finally {
+      setNotifyingApproval(false);
+    }
+  };
   const statusMap = {
     OPEN: "global-tran-stat-text-open-ui",
     FINALIZED: "global-tran-stat-text-finalized-ui",
@@ -2837,6 +2874,9 @@ return (
         onCancel={handleCancel}
         onCopy={handleCopy}
         onAttach={handleAttach}
+        showNotify={canNotifyApproval}
+        isNotifyDisabled={notifyingApproval}
+        onNotify={handleApprovalNotify}
 
         activeTopTab={topTab}
         showActions={topTab === "details"}
@@ -2871,12 +2911,24 @@ return (
           <h1 className="global-tran-headertext-ui">{documentTitle}</h1>
         </div>
         <div className={`global-tran-headerstat-div-ui ${isViewDocument ? "max-md:!mt-0" : ""}`}>
+          {approval && (
+            <div className="text-center">
+              <button type="button" className="global-tran-headerstat-text-ui rounded px-1 hover:bg-sky-50 hover:text-sky-600"
+                onClick={() => setShowApprovalStatus(true)}>Approval Status</button>
+              <p className="global-tran-stat-text-ui">{approval.status}</p>
+            </div>
+          )}
           <div>
             <DocumentStatusTrigger docType={docType} tranId={state.documentID} docNo={state.documentNo} docDate={state.documentDate} status={displayStatus} branchCode={state.branchCode} />
             <h1 className={`global-tran-stat-text-ui uppercase ${statusColor}`}>{displayStatus}</h1>
           </div>
         </div>
       </div>
+      {approval && (
+        <GlobalApprovalStatus isOpen={showApprovalStatus} onClose={() => setShowApprovalStatus(false)}
+          docType="SO" docNo={documentNo} docDate={documentDate} status={approval.status}
+          maxAppLevel={approval.maxAppLevel} tranId={documentID} data={approval} />
+      )}
 
       {/* Form Layout with Tabs */}
       <div className={`global-tran-header-div-ui ${isViewDocument ? "max-md:!mt-10 max-md:!pt-0 max-md:!pb-0" : ""}`}>

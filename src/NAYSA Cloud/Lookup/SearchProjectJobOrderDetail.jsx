@@ -130,7 +130,7 @@ const SearchProjectJobOrderDetail = ({ isOpen, branchCode, projectCode, onClose 
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {filteredRows.length ? filteredRows.map((row) => (
                   <tr key={row.groupId || `${row.joNo}-${row.lineNo}`} onClick={() => onClose(row)} className="cursor-pointer transition-colors hover:bg-blue-50">
                     {columns.map((column) => (

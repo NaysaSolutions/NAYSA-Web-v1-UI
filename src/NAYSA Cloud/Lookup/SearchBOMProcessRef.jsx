@@ -291,7 +291,7 @@ const SearchBOMProcessRef = ({
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {paginatedRows.length ? (
                   paginatedRows.map((row, index) => {
                     const isSelected = selectedCodes.has(String(row.processCode || ""));

@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import ReportColumnFilterModal from "./ReportColumnFilterModal.jsx";
 import { filterKind, isFilterActive, matchesColumnFilter, describeColumnFilter } from "./reportColumnFilters.mjs";
 import React, {
@@ -9,6 +10,7 @@ import React, {
   forwardRef,
   useImperativeHandle,
   useLayoutEffect,
+  useCallback,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -95,6 +97,10 @@ const SearchGlobalReportTable = forwardRef(
       pagination = false,
       autoFillGrid = false,
       alwaysShowHorizontalScroll = false,
+      maximized,
+      onMaximizedChange,
+      maximizedToolbar,
+      toolbarStart,
     },
     ref,
   ) => {
@@ -103,7 +109,15 @@ const SearchGlobalReportTable = forwardRef(
     const userResizedColsRef = useRef(new Set());
 
     const [isMobile, setIsMobile] = useState(false);
-    const [isMaximized, setIsMaximized] = useState(false);
+    const [internalMaximized, setInternalMaximized] = useState(false);
+    const [restoring, setRestoring] = useState(false);
+    const isMaximized = maximized ?? internalMaximized;
+    const setIsMaximized = onMaximizedChange ?? setInternalMaximized;
+    const reduceMotion = useReducedMotion();
+    const restoreTable = useCallback(() => {
+      if (reduceMotion) setIsMaximized(false);
+      else setRestoring(true);
+    }, [reduceMotion, setIsMaximized]);
     const maximizedLabel = useMemo(() => {
       if (typeof title === "string" && title.trim()) return title.trim();
       if (
@@ -119,10 +133,10 @@ const SearchGlobalReportTable = forwardRef(
     }, [title, docType, isMaximized]);
     useEffect(() => {
       if (!isMaximized) return undefined;
-      const onKey = (e) => e.key === "Escape" && setIsMaximized(false);
+      const onKey = (e) => e.key === "Escape" && restoreTable();
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [isMaximized]);
+    }, [isMaximized, restoreTable]);
     const [isMobileView, setIsMobileView] = useState(false);
     const [mobileViewMode, setMobileViewMode] = useState(
       () => initialState?.mobileViewMode || "table",
@@ -179,6 +193,8 @@ const SearchGlobalReportTable = forwardRef(
     });
 
     const { companyInfo, currentUserRow } = useAuth();
+    const companyLabel = companyInfo?.compName || companyInfo?.companyName
+      || companyInfo?.COMP_NAME || "NAYSA-Solutions, Inc.";
 
     useEffect(() => {
       const checkSmall = () => {
@@ -1008,7 +1024,7 @@ const SearchGlobalReportTable = forwardRef(
         globalSearch,
         mobileViewMode,
       }),
-      clearAllState: () => {
+      clearAllState: ({ resetColumnLayout = false } = {}) => {
         setFilters({});
         setGroupBy([]);
         setExpandedGroups({});
@@ -1019,6 +1035,11 @@ const SearchGlobalReportTable = forwardRef(
         setMobileViewMode("table");
         setExpandedMobileCards({});
         userResizedColsRef.current = new Set();
+        if (resetColumnLayout) {
+          setSortConfig({ key: null, direction: null });
+          setColWidths({});
+          scrollRef.current?.scrollTo(0, 0);
+        }
       },
     }));
 
@@ -1038,7 +1059,11 @@ const SearchGlobalReportTable = forwardRef(
         ].join(" ")}
       >
         <div
-          className="p-2 rounded-md flex flex-col md:flex-row md:items-center md:justify-between gap-2"
+          className={`rounded-md gap-2 ${toolbarStart
+            ? isMobileView
+              ? "grid grid-cols-[minmax(0,1fr)_7rem] items-center py-2 [&>div>button]:col-span-2 [&>div>.grid]:col-span-2"
+              : "flex items-center justify-between py-2"
+            : "flex flex-col p-2 md:flex-row md:items-center md:justify-between"}`}
           onDragOver={(e) => {
             if (!showGroupBy) return;
             e.preventDefault();
@@ -1052,7 +1077,10 @@ const SearchGlobalReportTable = forwardRef(
             addGroupColumn(droppedColumn);
           }}
         >
-          <div className="flex-1 flex flex-wrap gap-2 items-center min-w-0">
+          <div className={toolbarStart
+            ? "min-w-0 flex-1 overflow-x-auto"
+            : "flex-1 flex flex-wrap gap-2 items-center min-w-0"}>
+            {toolbarStart}
 
             {showGroupBy && groupBy.length === 0 && !isMobile && (
               <div
@@ -1093,7 +1121,9 @@ const SearchGlobalReportTable = forwardRef(
 
           <div
             className={`flex ${
-              isMobileView
+              toolbarStart
+                ? isMobileView ? "contents" : "shrink-0 flex-nowrap items-center gap-2"
+                : isMobileView
                 ? "w-full flex-col items-stretch gap-2"
                 : "items-center gap-2 flex-wrap justify-end"
             }`}
@@ -1172,7 +1202,9 @@ const SearchGlobalReportTable = forwardRef(
             {showGlobalSearch && (
               <div
                 className={
-                  isMobileView
+                  toolbarStart
+                    ? "w-28"
+                    : isMobileView
                     ? "w-full"
                     : "flex items-center gap-2 w-full md:w-auto"
                 }
@@ -1187,7 +1219,9 @@ const SearchGlobalReportTable = forwardRef(
                     }}
                     placeholder="Quick Search..."
                     className={`rounded-md border border-gray-300 focus:ring-1 focus:ring-blue-300 outline-none ${
-                      isMobileView
+                      toolbarStart
+                        ? "h-8 w-full pl-2 pr-7 text-xs"
+                        : isMobileView
                         ? "w-full h-9 pl-3 pr-9 text-xs"
                         : tableSize === "Half"
                           ? "h-7 w-full md:w-24 pl-2 pr-7 text-[11px]"
@@ -1343,7 +1377,7 @@ const SearchGlobalReportTable = forwardRef(
                   <input
                     type="checkbox"
                     checked={isMaximized}
-                    onChange={() => setIsMaximized((v) => !v)}
+                    onChange={() => isMaximized ? restoreTable() : setIsMaximized(true)}
                     className="sr-only"
                   />
                   <div
@@ -2299,17 +2333,27 @@ const SearchGlobalReportTable = forwardRef(
     return isMaximized
       ? createPortal(
           <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-1.5 backdrop-blur-[1px] transition-all sm:p-2.5"
-            onClick={() => setIsMaximized(false)}
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 p-1.5 backdrop-blur-[1px] sm:p-2.5"
+            onClick={restoreTable}
           >
-            <div
+            <motion.div
+              initial={reduceMotion ? false : "restored"}
+              animate={restoring ? "restored" : "maximized"}
+              variants={{ restored: { y: 6 }, maximized: { y: 0 } }}
+              transition={{ duration: reduceMotion ? 0 : 0.16, ease: "easeOut" }}
+              onAnimationComplete={(variant) => {
+                if (variant === "restored" && restoring) {
+                  setRestoring(false);
+                  setIsMaximized(false);
+                }
+              }}
               role="dialog"
               aria-modal="true"
               aria-label={maximizedLabel}
-              className="flex h-[97dvh] w-[98vw] max-w-none flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3 shadow-2xl transition-all duration-200 dark:border-slate-700 dark:bg-slate-900"
+              className="flex h-[97dvh] w-[98vw] max-w-none flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white p-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="mb-2 flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 pb-2 dark:border-slate-700/80">
+              <div className="mb-2 grid shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,50%)_minmax(0,1fr)] items-center gap-3 border-b border-slate-200/80 pb-2 dark:border-slate-700/80">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span
                     className="h-4 w-1 shrink-0 rounded-full bg-blue-600"
@@ -2319,18 +2363,28 @@ const SearchGlobalReportTable = forwardRef(
                     {maximizedLabel}
                   </h2>
                 </div>
+                <span
+                  style={{
+                    fontFamily: "'Aptos', 'Aptos Display', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif",
+                  }}
+                  className="truncate text-center text-xs font-bold uppercase tracking-wide text-blue-900 dark:text-white sm:text-lg"
+                  title={companyLabel}
+                >
+                  {companyLabel}
+                </span>
                 <button
                   type="button"
-                  onClick={() => setIsMaximized(false)}
+                  onClick={restoreTable}
                   title="Restore (Esc)"
                   aria-label="Restore table"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex h-7 w-7 items-center justify-center justify-self-end rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
                   <FontAwesomeIcon icon={faTimes} className="text-xs" />
                 </button>
               </div>
+              {maximizedToolbar && <div className="mb-2 shrink-0">{maximizedToolbar}</div>}
               {tableView}
-            </div>
+            </motion.div>
           </div>,
           document.body,
         )

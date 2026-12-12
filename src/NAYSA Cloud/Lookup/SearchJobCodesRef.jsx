@@ -160,7 +160,7 @@ const JobCodeLookupModal = ({ isOpen, onClose, customParam, activeOnly = true })
                 </tr>
               </thead>
 
-              <tbody className="divide-y">
+              <tbody className="lookup-row-separators">
                 {filtered.length ? (
                   filtered.map((r, i) => (
                     <tr

@@ -1068,7 +1068,7 @@ export default function ApprovalMatrixModal() {
   }, [activeTab, docType]);
 
   useEffect(() => {
-    if (docType === "CV") setApprovalScope("DOC");
+    if (["CV", "SO"].includes(docType)) setApprovalScope("DOC");
   }, [docType]);
 
   const {
@@ -1146,7 +1146,7 @@ export default function ApprovalMatrixModal() {
     if (approvalRows) {
       setRows(approvalRows);
       setApprovalScope(
-        docType === "CV" ? "DOC" : approvalRows[0]?.appScope || "DOC"
+        ["CV", "SO"].includes(docType) ? "DOC" : approvalRows[0]?.appScope || "DOC"
       );
       const auditRow = approvalRows[0];
       setRegistrationInfo(
@@ -1300,7 +1300,7 @@ export default function ApprovalMatrixModal() {
   const resetRows = () => {
     setRows(approvalRows || []);
     setApprovalScope(
-      docType === "CV" ? "DOC" : approvalRows?.[0]?.appScope || "DOC"
+      ["CV", "SO"].includes(docType) ? "DOC" : approvalRows?.[0]?.appScope || "DOC"
     );
     const auditRow = approvalRows?.[0];
     setRegistrationInfo(
@@ -1418,7 +1418,7 @@ const validateRows = () => {
       const payload = {
           json_data: {
             docCode: docType,
-            appScope: docType === "CV" ? "DOC" : approvalScope,
+            appScope: ["CV", "SO"].includes(docType) ? "DOC" : approvalScope,
             userCode,
             dt1: payloadRows,
           },
@@ -1837,13 +1837,13 @@ const validateRows = () => {
                       "The whole PR is Approved when every required item is approved; non-required items do not block completion.",
                     ], tone: "emerald",
                   },
-                ] : ["PO", "JO", "CV"].includes(docType) ? [
+                ] : ["PO", "JO", "CV", "SO"].includes(docType) ? [
                   {
-                    number: "1", icon: ListChecks, title: "Choose the Approval Scope", subtitle: docType === "CV" ? "CV uses Document Approval only" : `${docType} supports Document or Line Item approval`,
+                    number: "1", icon: ListChecks, title: "Choose the Approval Scope", subtitle: ["CV", "SO"].includes(docType) ? `${docType} uses Document Approval only` : `${docType} supports Document or Line Item approval`,
                     items: [
-                      docType === "CV" ? "CV Approval Scope is fixed to Document Approval." : "Document Approval approves the whole transaction; Line Item Approval approves each detail line.",
-                      docType === "CV" ? "CV has no line-item approval." : "A disapproved line keeps its amount but is excluded from printing.",
-                      docType === "CV" ? "The whole CV follows one cumulative approval path." : "The document completes when no required line is pending and at least one line is approved.",
+                      ["CV", "SO"].includes(docType) ? "Approval Scope is fixed to Document Approval." : "Document Approval approves the whole transaction; Line Item Approval approves each detail line.",
+                      ["CV", "SO"].includes(docType) ? "Approval applies to the entire document." : "A disapproved line keeps its amount but is excluded from printing.",
+                      ["CV", "SO"].includes(docType) ? "The document follows one cumulative approval path." : "The document completes when no required line is pending and at least one line is approved.",
                       "Approver Matrix identifies the users assigned to each approval level.",
                     ], tone: "blue",
                   },
@@ -2111,9 +2111,9 @@ const validateRows = () => {
                 label="Approval Scope"
                 required
                 type="select"
-                value={docType === "CV" ? "DOC" : approvalScope}
+                value={["CV", "SO"].includes(docType) ? "DOC" : approvalScope}
                 options={
-                  docType === "CV"
+                  ["CV", "SO"].includes(docType)
                     ? [{ value: "DOC", label: "Document Approval" }]
                     : [
                         { value: "DOC", label: "Document Approval" },
@@ -2121,7 +2121,7 @@ const validateRows = () => {
                       ]
                 }
                 onChange={setApprovalScope}
-                disabled={docType === "CV"}
+                disabled={["CV", "SO"].includes(docType)}
               />
             </div>
           </div>

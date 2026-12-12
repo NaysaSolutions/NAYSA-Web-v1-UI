@@ -217,7 +217,7 @@ const PayeeMastLookupModal = ({ isOpen, onClose, customParam }) => {
                                     ))}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="lookup-row-separators">
                                 {filteredAndSorted.length > 0 ? filteredAndSorted.map((payee, idx) => (
                                     <tr key={idx} onClick={() => onClose(payee)} className="hover:bg-blue-100 cursor-pointer transition-colors group">
                                         {columnConfig.map(col => (

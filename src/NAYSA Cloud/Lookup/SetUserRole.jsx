@@ -246,7 +246,7 @@ export default function UserRoleModal({ isOpen, user, onClose }) {
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 bg-white">
+                        <tbody className="lookup-row-separators bg-white">
                             {filteredRoles.length > 0 ? (
                                 filteredRoles.map((r, idx) => {
                                     const code = r.roleCode ?? r.role_code ?? r.ROLE_CODE ?? r.RoleCode;

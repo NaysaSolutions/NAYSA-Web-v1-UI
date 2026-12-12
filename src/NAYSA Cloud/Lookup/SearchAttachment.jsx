@@ -454,7 +454,7 @@ const SearchAttachment = ({ isOpen, onClose, params }) => {
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-100 dark:divide-gray-700">
+                <tbody className="lookup-row-separators bg-white dark:bg-gray-800">
                   {files.map((item, index) => {
                     const rowBgClass = index % 2 === 0 ? "bg-white dark:bg-gray-800" : "bg-slate-50 dark:bg-gray-700";
 

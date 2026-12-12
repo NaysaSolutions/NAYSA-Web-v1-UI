@@ -195,7 +195,7 @@ const CurrLookupModal = ({ isOpen, onClose }) => {
                   <th className="border-b border-slate-200 w-15"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {filteredAndSorted.length > 0 ? (
                   filteredAndSorted.map((curr, index) => (
                     <tr

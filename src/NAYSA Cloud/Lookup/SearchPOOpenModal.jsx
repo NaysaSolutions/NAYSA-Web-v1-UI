@@ -186,7 +186,7 @@ const SearchPOOpenModal = ({ isOpen, onClose, branchCode, poTranType }) => {
                 <th className="border p-1">TimeStamp</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="lookup-row-separators">
               {filtered.map((row, idx) => (
                 <tr
                   key={idx}
@@ -269,7 +269,7 @@ const SearchPOOpenModal = ({ isOpen, onClose, branchCode, poTranType }) => {
                 <th className="border p-1">Del Date</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="lookup-row-separators">
               {detailRows.map((row, idx) => (
                 <tr key={idx}>
                   <td className="border p-1 text-center">

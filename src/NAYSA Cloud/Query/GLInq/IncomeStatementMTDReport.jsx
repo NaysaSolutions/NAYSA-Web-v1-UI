@@ -1,10 +1,9 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBuilding,
-  faCalendarCheck,
+  faBuildingColumns,
   faCalendarDay,
-  faChartLine,
 } from "@fortawesome/free-solid-svg-icons";
 
 const FIXED_COLUMNS = [
@@ -36,28 +35,41 @@ const TOTAL_COLUMN = {
 };
 
 const REPORT_VIEWS = [
-  ["perMonth", "Per Month MTD", faCalendarDay],
-  ["perMonthYTD", "Per Month YTD", faCalendarCheck],
-  ["perRC", "Per RC MTD", faBuilding],
-  ["perRCYTD", "Per RC YTD", faChartLine],
+  ["perMonth", "Per Month MTD"],
+  ["perMonthYTD", "Per Month YTD"],
+  ["perRC", "Per RC MTD"],
+  ["perRCYTD", "Per RC YTD"],
+  ["perBranch", "Per Branch MTD"],
+  ["perBranchYTD", "Per Branch YTD"],
 ];
 
-const ReportViewTabs = ({ activeView, onChange, className = "" }) => (
-  <div className={`grid grid-cols-2 gap-1.5 sm:grid-cols-4 ${className}`}>
-    {REPORT_VIEWS.map(([key, label, icon]) => (
-      <button
-        key={key}
-        type="button"
-        onClick={() => onChange?.(key)}
-        className={`inline-flex h-9 w-[116px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium transition-colors sm:w-[122px] ${
-          activeView === key
-            ? "bg-blue-600 text-white shadow-sm hover:opacity-90"
-            : "border border-slate-200 bg-white text-slate-600 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-        }`}
-      >
-        <FontAwesomeIcon icon={icon} className="shrink-0 text-[11px]" />
-        {label}
-      </button>
+const VIEW_GROUPS = [
+  ["Month", faCalendarDay],
+  ["RC", faBuilding],
+  ["Branch", faBuildingColumns],
+];
+
+const ReportViewTabs = ({ activeView, onChange, views }) => (
+  <div className="flex w-max items-center gap-1.5 whitespace-nowrap" role="group" aria-label="Income statement views">
+    {VIEW_GROUPS.slice(0, views.length / 2).map(([group, icon], index) => (
+      <div key={group} role="group" aria-label={group}
+        className="flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+        <span className="flex items-center gap-1 px-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <FontAwesomeIcon icon={icon} className="text-[13px]" aria-hidden="true" />
+          {group}
+        </span>
+        {views.slice(index * 2, index * 2 + 2).map(([key, label], period) => (
+          <button key={key} type="button" aria-label={label} title={label}
+            aria-pressed={activeView === key} onClick={() => onChange?.(key)}
+            className={`h-7 rounded px-1.5 text-xs font-medium transition-colors ${
+              activeView === key
+                ? "bg-blue-600 text-white"
+                : "text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-700"
+            }`}>
+            {period === 0 ? "MTD" : "YTD"}
+          </button>
+        ))}
+      </div>
     ))}
   </div>
 );
@@ -122,6 +134,7 @@ const parseIncomeStatementMTDResponse = (response) => {
   const block = parseResultBlock(response);
   const monthDimensions = safeArray(block.monthColumns);
   const rcDimensions = safeArray(block.rcColumns);
+  const branchDimensions = safeArray(block.branchColumns);
 
   const perMonth = {
     columns: [
@@ -147,11 +160,19 @@ const parseIncomeStatementMTDResponse = (response) => {
     columns: [...FIXED_COLUMNS, ...createAmountColumns(rcDimensions, "rc")],
     rows: pivotRows(block.perRCYTD, rcDimensions),
   };
+  const perBranch = {
+    columns: [...FIXED_COLUMNS, ...createAmountColumns(branchDimensions, "rc"), TOTAL_COLUMN],
+    rows: pivotRows(block.perBranch, branchDimensions),
+  };
+  const perBranchYTD = {
+    columns: [...FIXED_COLUMNS, ...createAmountColumns(branchDimensions, "rc")],
+    rows: pivotRows(block.perBranchYTD, branchDimensions),
+  };
 
   return {
     cols: perMonth.columns,
     rows: perMonth.rows,
-    reportData: { perMonth, perMonthYTD, perRC, perRCYTD },
+    reportData: { perMonth, perMonthYTD, perRC, perRCYTD, perBranch, perBranchYTD, branchCount: Number(block.branchCount) },
   };
 };
 
@@ -160,9 +181,11 @@ function IncomeStatementMTDReport({
   tabConfig,
   SearchGlobalReportTable,
   NoRecordsState,
-  activeView = "perMonth",
+  activeView: requestedView = "perMonth",
   onActiveViewChange,
 }) {
+  const [maximized, setMaximized] = useState(false);
+  const tableRef = useRef(null);
   const reportViews = useMemo(
     () =>
       view?.reportData || {
@@ -173,6 +196,13 @@ function IncomeStatementMTDReport({
       },
     [view?.reportData],
   );
+  const views = reportViews.branchCount > 1 ? REPORT_VIEWS : REPORT_VIEWS.slice(0, 4);
+  const activeView = views.some(([key]) => key === requestedView) ? requestedView : "perMonth";
+  const changeView = (nextView) => {
+    if (nextView === activeView) return;
+    tableRef.current?.clearAllState({ resetColumnLayout: true });
+    onActiveViewChange?.(nextView);
+  };
 
   if (!view.hasLoaded) {
     return (
@@ -270,29 +300,25 @@ function IncomeStatementMTDReport({
         }
       `}</style>
 
-      <ReportViewTabs
-        activeView={activeView}
-        onChange={onActiveViewChange}
-        className="mb-2 xl:hidden"
-      />
-      <ReportViewTabs
-        activeView={activeView}
-        onChange={onActiveViewChange}
-        className="absolute left-0 top-1 z-30 hidden xl:grid"
-      />
-
-      {selectedView.rows.length === 0 ? (
-        <NoRecordsState
-          title={`No ${activeView.startsWith("perMonth") ? "monthly" : "RC"} records found`}
-          subtitle="Try adjusting the selected filters."
-          hint={`Report: ${tabConfig.label}`}
-        />
+      {!maximized && selectedView.rows.length === 0 ? (
+        <div className="min-w-0 overflow-x-auto">
+          <ReportViewTabs activeView={activeView} onChange={changeView} views={views} />
+          <NoRecordsState
+            title="No records found"
+            subtitle="Try adjusting the selected filters."
+            hint={`Report: ${tabConfig.label}`}
+          />
+        </div>
       ) : (
         <div className="min-h-0 flex-1">
           <SearchGlobalReportTable
-            key={`isMTD-${activeView}-${view.loadedAt || "idle"}`}
+            ref={tableRef}
+            key={`isMTD-${view.loadedAt || "idle"}`}
             columns={selectedView.columns}
             data={selectedView.rows}
+            maximized={maximized}
+            onMaximizedChange={setMaximized}
+            toolbarStart={<ReportViewTabs activeView={activeView} onChange={changeView} views={views} />}
             itemsPerPage={50}
             showGroupBy={false}
             rightActionLabel={null}
@@ -304,15 +330,7 @@ function IncomeStatementMTDReport({
                   column.renderType === "currency",
               )
               .map((column) => String(column.key).toLowerCase())}
-            docType={`Income Statement - ${
-              activeView === "perMonth"
-                ? "Per Month MTD"
-                : activeView === "perMonthYTD"
-                  ? "Per Month YTD"
-                  : activeView === "perRC"
-                    ? "Per RC MTD"
-                    : "Per RC YTD"
-            }`}
+            docType={`Income Statement - ${views.find(([key]) => key === activeView)?.[1]}`}
           />
         </div>
       )}

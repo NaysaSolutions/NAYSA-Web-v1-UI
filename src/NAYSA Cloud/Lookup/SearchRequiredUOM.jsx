@@ -120,7 +120,7 @@ const RequiredUomLookupModal = ({
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="lookup-row-separators">
               {filteredRows.length > 0 ? (
                 filteredRows.map((row) => (
                   <tr

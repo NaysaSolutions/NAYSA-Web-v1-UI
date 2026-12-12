@@ -236,7 +236,7 @@ const SearchFAAsset = ({
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="lookup-row-separators">
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td colSpan={14} className="text-center py-12 text-slate-400">No fixed asset found.</td>

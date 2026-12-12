@@ -115,7 +115,7 @@ const SearchProjectRef = ({ isOpen, onClose, title = "Select Open Project" }) =>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {filteredRows.length ? filteredRows.map((project) => (
                   <tr key={project.projectId || project.projectCode} onClick={() => onClose(project)} className="cursor-pointer transition-colors hover:bg-blue-50">
                     {columns.map((column) => <td key={column.key} className={`global-lookup-td-ui ${column.key === "projectCode" ? "font-bold" : ""}`}>{project[column.key]}</td>)}

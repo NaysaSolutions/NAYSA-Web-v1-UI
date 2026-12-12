@@ -618,6 +618,10 @@ body {
   .global-lookup-table-div-ui {
     @apply min-w-full border-collapse text-xs;
   }
+
+  tbody.lookup-row-separators > tr + tr > :is(td, th) {
+    @apply border-t border-t-slate-200/75 dark:border-t-slate-700/75;
+  }
   
   .global-lookup-thead-div-ui {
     @apply sticky top-0 bg-blue-300 z-10

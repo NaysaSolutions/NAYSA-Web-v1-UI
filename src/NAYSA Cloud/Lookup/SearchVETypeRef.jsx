@@ -251,7 +251,7 @@ const SearchVETypeRef = ({
                 </tr>
               </thead>
 
-              <tbody>
+              <tbody className="lookup-row-separators">
                 {filteredData.length > 0 ? (
                   filteredData.map((row, index) => (
                     <tr

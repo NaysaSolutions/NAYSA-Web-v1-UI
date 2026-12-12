@@ -299,6 +299,7 @@ html[data-theme]:not([data-theme="light"]) .global-ref-thead-ui,
 html[data-theme]:not([data-theme="light"]) .global-ref-thead-div-ui,
 html[data-theme]:not([data-theme="light"]) .global-ref-tr-ui,
 html[data-theme]:not([data-theme="light"]) .global-lookup-thead-div-ui,
+html[data-theme]:not([data-theme="light"]) table:has(> tbody.lookup-row-separators) > thead,
 html[data-theme]:not([data-theme="light"]) thead.bg-blue-100,
 html[data-theme]:not([data-theme="light"]) thead.bg-blue-200,
 html[data-theme]:not([data-theme="light"]) thead.bg-blue-300 {
@@ -309,11 +310,16 @@ html[data-theme]:not([data-theme="light"]) thead.bg-blue-300 {
 html[data-theme]:not([data-theme="light"]) .global-tran-thead-div-ui th,
 html[data-theme]:not([data-theme="light"]) .global-ref-thead-div-ui th,
 html[data-theme]:not([data-theme="light"]) .global-lookup-thead-div-ui th,
+html[data-theme]:not([data-theme="light"]) table:has(> tbody.lookup-row-separators) > thead > tr > th,
 html[data-theme]:not([data-theme="light"]) th.global-tran-th-ui.sticky,
 html[data-theme]:not([data-theme="light"]) th.bg-blue-300,
 html[data-theme]:not([data-theme="light"]) th.bg-blue-200,
 html[data-theme]:not([data-theme="light"]) th.bg-blue-100 {
   background-color: var(--naysa-table-head) !important;
+  color: var(--naysa-header-text) !important;
+}
+
+html[data-theme]:not([data-theme="light"]) table:has(> tbody.lookup-row-separators) > thead .global-lookup-th-text-ui {
   color: var(--naysa-header-text) !important;
 }
 

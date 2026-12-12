@@ -223,7 +223,7 @@ const ItemBrandMatrixLookupModal = ({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
                 {rows.length ? (
                   rows.map((brand, index) => (
                     <tr

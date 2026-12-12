@@ -317,7 +317,7 @@ const AttachFileModal = ({
                     </tr>
                   </thead>
 
-                  <tbody>
+                  <tbody className="lookup-row-separators">
                     {filteredRows.map((r, i) => (
                       <tr
                         key={r.id}

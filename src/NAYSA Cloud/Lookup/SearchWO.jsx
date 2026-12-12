@@ -242,7 +242,7 @@ const SearchWO = ({
                             </tr>
                         </thead>
 
-                        <tbody>
+                        <tbody className="lookup-row-separators">
                             {filteredRows.map((row, index) => {
                                 const woNo = getValue(row, "woNo", "WO_NO");
                                 const woDate = String(getValue(row, "woDate", "WO_DATE") || "").slice(0, 10);

@@ -1010,6 +1010,16 @@ const Sidebar = ({ menuItems = null, onNavigate, onOpenModal }) => {
         )}
       </div>
 
+      <div
+        title={`Build: ${typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "N/A"}`}
+        className="shrink-0 flex items-center justify-between gap-2 border-t border-slate-200/80 px-3 py-2 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500"
+      >
+        <span className="truncate font-medium">NAYSA Financials Cloud</span>
+        <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          {typeof __APP_RELEASE__ !== "undefined" ? __APP_RELEASE__ : "v26.08"}
+        </span>
+      </div>
+
       {contextMenu &&
         createPortal(
           <div

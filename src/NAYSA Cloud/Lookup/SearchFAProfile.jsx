@@ -149,7 +149,7 @@ const SearchFAProfile = ({ isOpen, onClose }) => {
                   <th className="text-left font-semibold text-slate-600 px-4 py-2 text-xs">Factor</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="lookup-row-separators">
                 {rows.map((row, idx) => (
                   <tr
                     key={`${row.code}-${idx}`}

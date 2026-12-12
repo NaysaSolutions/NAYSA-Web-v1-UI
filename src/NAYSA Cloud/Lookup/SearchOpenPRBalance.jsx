@@ -150,7 +150,7 @@ const loadDetails = async () => {
                 <th className="border p-1">TimeStamp</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="lookup-row-separators">
               {filtered.map((row, idx) => (
                 <tr
                   key={idx}
@@ -222,7 +222,7 @@ const loadDetails = async () => {
                 <th className="border p-1">Date Needed</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="lookup-row-separators">
               {detailRows.map((row, idx) => (
                 <tr key={idx}>
                   <td className="border p-1 text-center">

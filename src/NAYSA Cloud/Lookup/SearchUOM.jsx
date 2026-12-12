@@ -156,7 +156,7 @@ const SearchUOM = ({
                 </tr>
               </thead>
 
-              <tbody className="bg-white dark:bg-gray-800">
+              <tbody className="lookup-row-separators bg-white dark:bg-gray-800">
                 {paginatedData.length > 0 ? (
                   paginatedData.map((item, index) => (
                     <tr

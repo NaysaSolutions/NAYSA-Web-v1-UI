@@ -467,7 +467,7 @@ const GlobalApprovalStatus = ({
   const tabRefs = useRef({});
   const transactionKey = `${String(docType).toUpperCase()}:${tranId}`;
   const requiresFreshStatus = Boolean(
-    isOpen && tranId && ["PR", "PO", "JO", "CAN", "CV"].includes(String(docType).toUpperCase()),
+    isOpen && tranId && ["PR", "PO", "JO", "CAN", "CV", "SO"].includes(String(docType).toUpperCase()),
   );
   const isReady = !requiresFreshStatus || loadedTransactionKey === transactionKey;
 
@@ -475,7 +475,7 @@ const GlobalApprovalStatus = ({
     let active = true;
     const loadStatus = async () => {
       setTransactionApproval(null);
-      if (!isOpen || !tranId || !["PR", "PO", "JO", "CAN", "CV"].includes(String(docType).toUpperCase())) {
+      if (!isOpen || !tranId || !["PR", "PO", "JO", "CAN", "CV", "SO"].includes(String(docType).toUpperCase())) {
         setLoadedTransactionKey("");
         return;
       }

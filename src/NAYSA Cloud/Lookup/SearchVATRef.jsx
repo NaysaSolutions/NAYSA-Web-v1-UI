@@ -250,7 +250,7 @@ const VATLookupModal = ({ isOpen, onClose, customParam }) => {
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-100 h-5 ">
+              <tbody className="lookup-row-separators h-5">
                 {paginatedData.length > 0 ? (
                   paginatedData.map((vat, index) => (
                     <tr

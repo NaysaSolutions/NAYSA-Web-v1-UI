@@ -262,7 +262,7 @@ const MSInvLookup = ({
                   </tr>
                 </thead>
 
-                <tbody className="bg-white divide-y divide-gray-200 text-xs">
+                <tbody className="lookup-row-separators bg-white text-xs">
                   {filtered.length > 0 ? (
                     filtered.map((r, idx) => {
                       const k       = rowKey(r);

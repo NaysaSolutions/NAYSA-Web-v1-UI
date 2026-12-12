@@ -606,7 +606,7 @@ const SearchVEMakeRef = ({
               </thead>
 
               {/* TABLE DATA */}
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="lookup-row-separators">
 
                 {paginatedData.length >
                 0 ? (
