@@ -645,11 +645,11 @@ export default function Login({ onSwitchToRegister }) {
       <div className="relative mx-auto flex min-h-[calc(100vh-8.5rem)] w-full max-w-7xl items-center justify-center">
         <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-[1.08fr_.92fr]">
           <section className="hidden min-w-0 lg:block">
-            <h1 className="mb-5 inline-block max-w-full break-words rounded-full border border-white/50 bg-white/5 px-6 py-3 text-3xl font-extrabold uppercase leading-tight tracking-tight text-white shadow-xl backdrop-blur-md xl:text-4xl 2xl:text-5xl">
-              {loadingCompanyName
-                ? "LOADING COMPANY..."
-                : companyDisplayName || (companyCode ? "COMPANY" : "WELCOME TO NAYSA")}
-            </h1>
+            <h1 className="mb-5 -ml-6 inline-block max-w-full break-words rounded-lg border border-white/50 bg-white/5 px-6 py-3 text-3xl font-extrabold uppercase leading-tight tracking-tight text-white shadow-xl backdrop-blur-md xl:text-4xl 2xl:text-5xl">
+  {loadingCompanyName
+    ? "LOADING COMPANY..."
+    : companyDisplayName || (companyCode ? "COMPANY" : "WELCOME TO NAYSA")}
+</h1>
 
             <p className="max-w-2xl text-xl font-semibold uppercase leading-snug tracking-[0.06em] text-sky-100 drop-shadow-[0_3px_12px_rgba(0,0,0,.45)] xl:text-2xl">
               <span className="block">
@@ -664,7 +664,7 @@ export default function Login({ onSwitchToRegister }) {
 
             <p className="max-w-2xl text-base font-medium leading-8 text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,.55)]">
               Powerful business applications built to streamline operations,
-              support compliance, and help your team work faster with NAYSA Cloud.
+              support compliance, and help your team work faster with NAYSA Financials Cloud.
             </p>
           </section>
 
