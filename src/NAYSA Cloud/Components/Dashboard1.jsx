@@ -14,7 +14,7 @@ export default function Dashboard1({ user: propUser }) {
   const { data: userProfile } = useQuery({
     queryKey: ["userProfile", immediateUser?.USER_CODE],
     queryFn: () => fetchData("getUser", { USER_CODE: immediateUser?.USER_CODE }),
-    enabled: !!immediateUser?.USER_CODE && !propUser, 
+    enabled: !!immediateUser?.USER_CODE && !propUser,
     staleTime: 1000 * 60 * 10,
     gcTime: 1000 * 60 * 30,
     refetchOnWindowFocus: false,
@@ -130,12 +130,12 @@ export default function Dashboard1({ user: propUser }) {
             variants={itemVariants}
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
-            className="relative z-10 inline-flex items-center mb-6 cursor-pointer rounded-2xl bg-white px-4 py-2.5 shadow-sm ring-1 ring-slate-200/80"
+            className="relative z-10 inline-flex items-center mb-4 cursor-pointer rounded-2xl bg-white px-4 py-2 shadow-sm ring-1 ring-slate-200/80"
           >
             <img
-              src="/NAYSA.jpg"
-              alt="NAYSA Financials"
-              className="w-[225px] select-none rounded-md"
+              src="/nsicloud.png"
+              alt="NAYSA Financials Cloud"
+              className="h-[80px] w-auto object-contain select-none"
               draggable="false"
             />
           </motion.div>
@@ -143,7 +143,7 @@ export default function Dashboard1({ user: propUser }) {
           <motion.span variants={itemVariants} className="relative z-10 text-[15px] text-slate-500 dark:text-slate-400 block mb-9">
             We make life easier through business applications.
           </motion.span>
-          
+
           {/* Footer area with App Version and User ID */}
           <motion.div variants={itemVariants} className="relative z-10 flex flex-wrap items-center gap-4">
             <span
@@ -169,7 +169,7 @@ export default function Dashboard1({ user: propUser }) {
               ID: {user?.USER_CODE || "—"}
             </span>
           </motion.div>
-          
+
         </div>
       </motion.div>
     </section>

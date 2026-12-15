@@ -645,7 +645,7 @@ export default function Login({ onSwitchToRegister }) {
       <div className="relative mx-auto flex min-h-[calc(100vh-8.5rem)] w-full max-w-7xl items-center justify-center">
         <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-[1.08fr_.92fr]">
           <section className="hidden lg:block">
-            <div className="mb-6 inline-flex items-center gap-3 rounded-full border border-white/50 bg-white/16 px-6 py-2.5 text-xs font-extrabold uppercase tracking-[0.28em] text-white shadow-xl backdrop-blur-md">
+            <div className="mb-6 inline-flex items-center gap-3 rounded-full border border-white/50 bg-white/16 px-6 py-2.5 text-lg xl:text-xl font-extrabold uppercase tracking-[0.28em] text-white shadow-xl backdrop-blur-md">
               {loadingCompanyName ? "LOADING COMPANY..." : companyDisplayName || "COMPANY"}
             </div>
 
