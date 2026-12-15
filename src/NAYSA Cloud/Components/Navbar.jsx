@@ -88,6 +88,13 @@ const Navbar = ({
   const companyLabel =
     [companyName].filter(Boolean).join(" - ") ||
     "NAYSA-Solutions, Inc.";
+  const companyNameLength = companyLabel.trim().length;
+  const companyNameSizeClass =
+    companyNameLength > 52
+      ? "text-[10px] sm:text-[14px] md:text-[16px] lg:text-[18px]"
+      : companyNameLength > 36
+        ? "text-[10.5px] sm:text-[15px] md:text-[18px] lg:text-[20px]"
+        : "text-[11px] sm:text-[17px] md:text-[20px] lg:text-[23px]";
 
   const buildProfileImageUrl = useCallback(
     (userCode, bust = true) => {
@@ -958,8 +965,8 @@ const Navbar = ({
   return (
     <>
       <div className="naysa-navbar fixed left-0 top-0 z-[100] w-full border-b bg-white dark:border-gray-800 dark:bg-gray-900">
-        <div className="flex h-12 w-full items-center justify-between px-4 text-sm dark:text-white sm:text-base">
-          <div className="flex items-center space-x-2 font-extrabold text-blue-900 dark:text-gray-100">
+        <div className="flex h-12 w-full items-center justify-between gap-1.5 px-2.5 text-sm dark:text-white sm:gap-3 sm:px-4 sm:text-base">
+          <div className="flex shrink-0 items-center space-x-1.5 font-extrabold text-blue-900 dark:text-gray-100 sm:space-x-2">
             <motion.button
               type="button"
               whileTap={{ scale: 0.92 }}
@@ -971,32 +978,32 @@ const Navbar = ({
 
             <Link 
               to="/" 
-              className="flex items-center space-x-2 transition-opacity hover:opacity-80"
+              className="flex items-center space-x-1.5 transition-opacity hover:opacity-80 sm:space-x-2"
             >
               <img
                 src="/naysa_logo.png"
-                className="h-[35px] w-[70px] object-contain"
+                className="h-[28px] w-[56px] object-contain sm:h-[42px] sm:w-[88px]"
                 alt="Logo"
               />
-              <span className="hidden md:inline">Financials</span>
+              <span className="hidden md:inline md:text-lg">Financials</span>
             </Link>
 
           </div>
 
-          <div className="flex-grow text-center">
+          <div className="min-w-0 flex-1 px-1 text-center sm:px-3">
             <span
               style={{
                 fontFamily:
                   "'Aptos', 'Aptos Display', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif",
               }}
-              className="whitespace-nowrap text-xs font-bold uppercase tracking-wide text-blue-900 dark:text-white sm:text-lg"
+              className={`block truncate font-bold uppercase leading-tight tracking-wide text-blue-900 dark:text-white ${companyNameSizeClass}`}
               title={companyLabel}
             >
               {companyLabel}
             </span>
           </div>
 
-          <div className="flex items-center space-x-2 sm:space-x-4">
+          <div className="flex shrink-0 items-center space-x-1.5 sm:space-x-4">
             <NotificationBell userCode={user?.USER_CODE} />
             <ThemePicker
               align="right"

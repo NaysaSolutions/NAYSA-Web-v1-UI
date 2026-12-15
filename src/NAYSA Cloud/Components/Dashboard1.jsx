@@ -117,7 +117,7 @@ export default function Dashboard1({ user: propUser }) {
             <p className="text-[26px] sm:text-[28px] font-bold tracking-[0.06em] text-blue-600 dark:text-blue-400 uppercase mb-3 leading-tight">
               NAYSA Financials Cloud
             </p>
-            <h1 className="text-[20px] sm:text-[21px] font-light text-slate-900 dark:text-white tracking-tight">
+            <h1 className="text-[17px] sm:text-[18px] font-light text-slate-900 dark:text-white tracking-tight">
               Hello,{" "}
               <span className="font-semibold text-slate-900 dark:text-white">
                 {name}
