@@ -245,8 +245,8 @@ export default function Login({ onSwitchToRegister }) {
         useSwalErrorAlert(
           "Unable to load companies",
           err?.response?.data?.message ||
-            err?.message ||
-            "Please check the /api/companies endpoint."
+          err?.message ||
+          "Please check the /api/companies endpoint."
         );
       } finally {
         if (alive) setLoadingCompanies(false);
@@ -295,7 +295,7 @@ export default function Login({ onSwitchToRegister }) {
     try {
       if (value) sessionStorage.setItem("bioAuthInProgress", "1");
       else sessionStorage.removeItem("bioAuthInProgress");
-    } catch {}
+    } catch { }
   }
 
   function handleChange(event) {
@@ -433,7 +433,7 @@ export default function Login({ onSwitchToRegister }) {
           "warning",
           "Account Already Logged In",
           msg ||
-            "This account is active in another session. Please try again."
+          "This account is active in another session. Please try again."
         );
         return;
       }
@@ -474,8 +474,8 @@ export default function Login({ onSwitchToRegister }) {
               "error",
               "Unable to terminate session",
               terminateError?.response?.data?.message ||
-                terminateError?.message ||
-                "Please try again."
+              terminateError?.message ||
+              "Please try again."
             );
           }
 
@@ -490,8 +490,8 @@ export default function Login({ onSwitchToRegister }) {
               "error",
               "Login failed",
               approvedLoginErr?.response?.data?.message ||
-                approvedLoginErr?.message ||
-                "Please try again."
+              approvedLoginErr?.message ||
+              "Please try again."
             );
           }
 
@@ -644,17 +644,20 @@ export default function Login({ onSwitchToRegister }) {
 
       <div className="relative mx-auto flex min-h-[calc(100vh-8.5rem)] w-full max-w-7xl items-center justify-center">
         <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-[1.08fr_.92fr]">
-          <section className="hidden lg:block">
-            <div className="mb-6 inline-flex items-center gap-3 rounded-full border border-white/50 bg-white/16 px-6 py-2.5 text-lg xl:text-xl font-extrabold uppercase tracking-[0.28em] text-white shadow-xl backdrop-blur-md">
-              {loadingCompanyName ? "LOADING COMPANY..." : companyDisplayName || "COMPANY"}
-            </div>
-
-            <h1 className="whitespace-nowrap text-4xl font-black uppercase leading-none tracking-[0.06em] text-white drop-shadow-[0_5px_18px_rgba(0,0,0,.45)] xl:text-5xl 2xl:text-6xl">
-              WE MAKE LIFE EASIER
+          <section className="hidden min-w-0 lg:block">
+            <h1 className="mb-5 inline-block max-w-full break-words rounded-full border border-white/50 bg-white/5 px-6 py-3 text-3xl font-extrabold uppercase leading-tight tracking-tight text-white shadow-xl backdrop-blur-md xl:text-4xl 2xl:text-5xl">
+              {loadingCompanyName
+                ? "LOADING COMPANY..."
+                : companyDisplayName || (companyCode ? "COMPANY" : "WELCOME TO NAYSA")}
             </h1>
 
-            <p className="mt-5 max-w-2xl text-2xl font-bold uppercase tracking-[0.18em] text-sky-100 drop-shadow-[0_3px_12px_rgba(0,0,0,.45)]">
-              THROUGH BUSINESS APPLICATIONS
+            <p className="max-w-2xl text-xl font-semibold uppercase leading-snug tracking-[0.06em] text-sky-100 drop-shadow-[0_3px_12px_rgba(0,0,0,.45)] xl:text-2xl">
+              <span className="block">
+                WE MAKE LIFE EASIER
+              </span>
+              <span className="block">
+                THROUGH BUSINESS APPLICATIONS
+              </span>
             </p>
 
             <div className="my-7 h-1 w-28 rounded-full bg-sky-400 shadow-[0_0_22px_rgba(56,189,248,.8)]" />
