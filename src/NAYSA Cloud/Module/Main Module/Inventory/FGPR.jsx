@@ -54,6 +54,7 @@ import {
     parseFormattedNumber,
     useSwalshowSaveSuccessDialog,
     useSwalErrorAlert,
+    useSwalProceedConfirm,
 } from "@/NAYSA Cloud/Global/behavior.jsx";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import {
@@ -266,10 +267,6 @@ const showSprocValidationToast = (message) => {
 
 const detailConfigKeyMap = {
     line_no: "lineNo",
-    lineno: "lineNo",
-    lnno: "lineNo",
-    ln_no: "lineNo",
-    ln: "lineNo",
     item_code: "itemCode",
     item_no: "itemCode",
     item_name: "itemName",
@@ -396,7 +393,7 @@ const FGPR = () => {
     const loadedFromUrlRef = useRef(false);
     const saveInProgressRef = useRef(false);
     const { resetFlag } = useReset();
-    const { user, companyInfo } = useAuth();
+    const { user, currentUserRow } = useAuth();
 
     const endpointDocType = docTypes?.FGPR || "FGPR";
     const docType = docTypes?.FGPR || "FGPR";
@@ -404,6 +401,12 @@ const FGPR = () => {
     const documentTitle = docTypeNames?.[docType] || "FG Production Receipt";
     const pdfLink = docTypePDFGuide?.[docType];
     const videoLink = docTypeVideoGuide?.[docType];
+
+    // Match PO: the authenticated currentUserRow holds the assigned branch.
+    // Keep codes as strings so leading zeroes are preserved.
+    const defaultBranchCode = String(currentUserRow?.branchCode ?? "").trim();
+    const defaultBranchName = String(currentUserRow?.branchName ?? "").trim();
+    const activeUserCode = String(currentUserRow?.userCode || user?.USER_CODE || user?.userCode || "").trim();
 
     const initialState = useMemo(
         () => ({
@@ -425,20 +428,20 @@ const FGPR = () => {
             cutoffCode: "",
             refNo: "",
             woNo: "",
+            woId: "",
+            woBranchCode: "",
             isOpenReferenceWO: false,
             particular: "",
             remarks: "",
             noReprints: "0",
 
-            branchCode:
-                user?.BRANCH_CODE || user?.branchCode || companyInfo?.branchCode || "HO",
-            branchName:
-                user?.BRANCH_NAME || user?.branchName || companyInfo?.branchName || "Head Office",
+            branchCode: defaultBranchCode,
+            branchName: defaultBranchName,
             WHCode: "",
             WHName: "",
             LocCode: "",
             LocName: "",
-            userCode: user?.USER_CODE || user?.userCode || "NSI",
+            userCode: activeUserCode,
 
             detailRows: [],
             detailRowsGL: [],
@@ -467,17 +470,39 @@ const FGPR = () => {
             showWOLookup: false,
             showStockCard: false,
         }),
-        [companyInfo?.branchCode, companyInfo?.branchName, user],
+        [defaultBranchCode, defaultBranchName, activeUserCode],
     );
 
     const [state, setState] = useState(initialState);
     const [showTypeDropdown, setShowTypeDropdown] = useState(false);
     const detailRowsRef = useRef([]);
     const summaryRowsRef = useRef([]);
+    const lookupConfirmationRef = useRef(false);
 
     const updateState = useCallback((updates) => {
         setState((prev) => ({ ...prev, ...updates }));
     }, []);
+
+    // Populate a new receipt when the current user row finishes loading.
+    // Never overwrite a manual selection or the branch of an existing receipt.
+    useEffect(() => {
+        setState((prev) => {
+            const updates = {};
+            if (activeUserCode && prev.userCode !== activeUserCode) {
+                updates.userCode = activeUserCode;
+            }
+            if (defaultBranchCode) {
+                if (!prev.branchCode && !prev.documentID && !prev.documentNo && !prev.woNo &&
+                    !prev.detailRows?.length && !prev.detailRowsGL?.length && !prev.isViewDocument) {
+                    updates.branchCode = defaultBranchCode;
+                    updates.branchName = defaultBranchName;
+                } else if (prev.branchCode === defaultBranchCode && !prev.branchName && defaultBranchName) {
+                    updates.branchName = defaultBranchName;
+                }
+            }
+            return Object.keys(updates).length ? { ...prev, ...updates } : prev;
+        });
+    }, [defaultBranchCode, defaultBranchName, activeUserCode]);
 
     const displayStatus = useMemo(() => {
         const raw = String(state.documentStatus || state.status || "OPEN").trim().toUpperCase();
@@ -510,7 +535,10 @@ const FGPR = () => {
         state.isViewDocument || ["FINALIZED", "CANCELLED", "CLOSED", "POSTED"].includes(displayStatus);
 
     const hasItemDetails = Array.isArray(state.detailRows) && state.detailRows.length > 0;
-    const hasWOReference = state.isOpenReferenceWO || !!String(state.woNo || "").trim();
+    // A new, unsaved receipt may change branch (with confirmation if populated).
+    // Never change the branch of a saved/retrieved transaction.
+    const isBranchLocked = isFormDisabled || state.isLoading ||
+        Boolean(state.documentID || state.documentNo);
 
     const totals = useMemo(() => {
         const detailRows = state.detailRows || [];
@@ -536,24 +564,7 @@ const FGPR = () => {
         };
     }, [state.detailRows, state.detailRowsGL]);
 
-    const detailTableColumns = useMemo(() => {
-        const columns = state.detailColumns || [];
-        const compactWidths = {};
-        let descriptionExtraWidth = 0;
-        for (const [key, minimum] of [["lineNo", 50], ["uomCode", 60]]) {
-            const column = columns.find(column => column.key === key);
-            if (!column) continue;
-            const width = Number(column.width) || 130;
-            compactWidths[key] = Math.max(minimum, width - 20);
-            descriptionExtraWidth += Math.max(0, width - compactWidths[key]);
-        }
-        return columns.map(column => ({
-            ...column,
-            width: column.key === "itemName"
-                ? (Number(column.width) || 130) + descriptionExtraWidth
-                : compactWidths[column.key] ?? column.width,
-        }));
-    }, [state.detailColumns]);
+    const detailTableColumns = useMemo(() => state.detailColumns || [], [state.detailColumns]);
     const summaryTableColumns = useMemo(() => state.summaryColumns || [], [state.summaryColumns]);
 
     const {
@@ -635,7 +646,7 @@ const FGPR = () => {
 
     const loadColumnConfig = async () => {
         updateState({ isLoading: true });
-        const userCode = user?.USER_CODE || user?.userCode || "";
+        const userCode = activeUserCode;
 
         try {
             const [detailConfig, generalLedgerConfig] = await Promise.all([
@@ -706,7 +717,7 @@ const FGPR = () => {
 
         return {
             id: getValue(row, "id", "ID", "groupId", "GROUP_ID") || `${Date.now()}-${index}`,
-            lineNo: getValue(row, "lineNo", "line_no", "LINE_NO", "lnNo", "LN_NO", "ln", "LN") || String(index + 1),
+            lineNo: getValue(row, "lineNo", "line_no", "LINE_NO", "ln", "LN") || String(index + 1),
             itemCode: getValue(row, "itemCode", "item_code", "ITEM_CODE", "itemNo", "item_no", "ITEM_NO"),
             itemName: getValue(row, "itemName", "item_name", "ITEM_NAME", "itemDesc", "item_desc", "ITEM_DESC"),
             categCode: getValue(row, "categCode", "categ_code", "CATEG_CODE"),
@@ -848,13 +859,14 @@ const FGPR = () => {
         cutoffCode: state.cutoffCode || "",
         refNo: state.refNo || "",
         woNo: state.woNo || "",
+        woId: state.woId || "",
         whouseCode: state.WHCode || "",
         whCode: state.WHCode || "",
         locCode: state.LocCode || "",
         LocCode: state.LocCode || "",
         particular: state.particular || "",
         remarks: state.remarks || "",
-        userCode: state.userCode || user?.USER_CODE || "",
+        userCode: activeUserCode || state.userCode || "",
         currCode: state.currCode || "PHP",
         currRate: amountRaw(state.currRate || 1) || 1,
         noReprints: state.noReprints || "0",
@@ -924,9 +936,13 @@ const FGPR = () => {
                 cutoffCode: getValue(parsed, "cutoffCode", "cutoff_code", "CUTOFF_CODE"),
                 refNo: getValue(parsed, "refNo", "ref_no", "REF_NO"),
                 woNo: getValue(parsed, "woNo", "wo_no", "WO_NO"),
+                woId: getValue(parsed, "woId", "wo_id", "WO_ID"),
+                woBranchCode: "", // Retrieved FGPR header is not independent proof of the WO branch.
                 isOpenReferenceWO: Boolean(getValue(parsed, "woNo", "wo_no", "WO_NO")),
                 branchCode: getValue(parsed, "branchCode", "branch_code", "BRANCH_CODE") || branchCode,
-                branchName: getValue(parsed, "branchName", "branch_name", "BRANCH_NAME") || state.branchName,
+                branchName: getValue(parsed, "branchName", "branch_name", "BRANCH_NAME") ||
+                    ((getValue(parsed, "branchCode", "BRANCH_CODE") || branchCode) === state.branchCode
+                        ? state.branchName : ""),
                 WHCode: getValue(parsed, "whouseCode", "whouse_code", "WHOUSE_CODE", "whCode", "WH_CODE"),
                 WHName: getValue(parsed, "whouseName", "whouse_name", "WHOUSE_NAME", "whName", "WH_NAME"),
                 LocCode: getValue(parsed, "locCode", "loc_code", "LOC_CODE", "LocCode"),
@@ -952,6 +968,29 @@ const FGPR = () => {
     const handleActivityOption = async (action) => {
         if (isFormDisabled && action !== "GenerateGL") return;
         if (saveInProgressRef.current) return;
+
+        if (!String(state.branchCode || "").trim()) {
+            Swal.fire({ icon: "warning", title: "Branch Required", text: "Please select a valid Branch." });
+            return;
+        }
+        if (lookupConfirmationRef.current) return;
+        if (state.woNo && state.woBranchCode &&
+            String(state.woBranchCode).trim() !== String(state.branchCode).trim()) {
+            Swal.fire({ icon: "warning", title: "Branch Mismatch", text: "The referenced Work Order must belong to the selected FGPR branch." });
+            return;
+        }
+
+        const missingDetailLocation = (state.detailRows || []).findIndex((row) =>
+            row.whouseCode && row.whouseCode !== state.WHCode && !row.locCode
+        );
+        if (missingDetailLocation >= 0) {
+            Swal.fire({
+                icon: "warning",
+                title: "Location Required",
+                text: `Line ${missingDetailLocation + 1}: Select a location for the item's warehouse before continuing.`,
+            });
+            return;
+        }
 
         saveInProgressRef.current = true;
         updateState({ isLoading: true });
@@ -1082,7 +1121,7 @@ const FGPR = () => {
             [state.documentID],
             confirmation.password,
             endpointDocType,
-            state.userCode || user?.USER_CODE || "NSI",
+            activeUserCode || state.userCode || "",
             (loading) => updateState({ isLoading: loading }),
             () => updateState({ showPostModal: false }),
         );
@@ -1099,7 +1138,7 @@ const FGPR = () => {
         const result = await useHandleCancel(
             endpointDocType,
             state.documentID,
-            state.userCode || user?.USER_CODE || "NSI",
+            activeUserCode || state.userCode || "",
             confirmation.password,
             confirmation.reason,
             updateState,
@@ -1219,7 +1258,6 @@ const FGPR = () => {
     };
 
     const updateDetailRow = (index, field, value, extra = {}) => {
-        if (isFormDisabled || (hasWOReference && ["itemCode", "itemName", "uomCode", "categCode", "groupId"].includes(field))) return;
         if (["itemAmount", "amount"].includes(field)) return;
 
         const rows = [...state.detailRows];
@@ -1243,94 +1281,191 @@ const FGPR = () => {
         updateState({ detailRowsGL: rows });
     };
 
+    // Reuse PO's shared compact confirmation, after closing the lookup.
+    const confirmLookupChange = async (title, text, confirmText = "Yes, apply", cancelText = "No") => {
+        if (lookupConfirmationRef.current) return null;
+        lookupConfirmationRef.current = true;
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            return await useSwalProceedConfirm(title, text, confirmText, cancelText);
+        } finally {
+            lookupConfirmationRef.current = false;
+        }
+    };
+
+    // The explicit No button applies to the header only; closing or pressing
+    // Escape leaves both header and detail values unchanged.
+    const isHeaderOnlyChoice = (result) =>
+        result?.dismiss === "cancel" || result?.isDenied === true;
+
     const applyHeaderWarehouseToDetails = async (whCode, whName) => {
-        updateState({ WHCode: whCode, WHName: whName, LocCode: "", LocName: "" });
+        if (!whCode || lookupConfirmationRef.current) return;
+        const warehouseChanged = whCode !== state.WHCode;
+        const headerUpdates = {
+            WHCode: whCode,
+            WHName: whName,
+            ...(warehouseChanged ? { LocCode: "", LocName: "" } : {}),
+        };
 
-        if (!state.detailRows.length) return;
-        const result = await Swal.fire({
-            icon: "question",
-            title: "Apply to Details?",
-            text: "Do you want to apply this Warehouse to all item details?",
-            showCancelButton: true,
-            confirmButtonText: "Yes, update all",
-            cancelButtonText: "Header only",
-        });
+        if (!state.detailRows.length) {
+            updateState(headerUpdates);
+            return;
+        }
 
-        if (result.isConfirmed) {
-            updateState({
-                detailRows: state.detailRows.map((row) => ({
+        const result = await confirmLookupChange(
+            "Apply Warehouse?",
+            "Apply the selected warehouse to all items? No keeps existing item assignments. Changed warehouses clear item locations.",
+            "Yes, apply",
+            "No",
+        );
+
+        if (!result?.isConfirmed && !isHeaderOnlyChoice(result)) return;
+        setState((prev) => ({
+            ...prev,
+            ...headerUpdates,
+            ...(result.isConfirmed ? {
+                detailRows: prev.detailRows.map((row) => ({
                     ...row,
                     whouseCode: whCode,
                     whouseName: whName,
-                    locCode: "",
+                    ...((row.whouseCode || prev.WHCode) !== whCode
+                        ? { locCode: "", locName: "" } : {}),
                 })),
-            });
-        }
+            } : {
+                detailRows: prev.detailRows.map((row) => ({
+                    ...row,
+                    whouseCode: row.whouseCode || prev.WHCode,
+                    locCode: row.locCode || ((row.whouseCode || prev.WHCode) === prev.WHCode ? prev.LocCode : ""),
+                })),
+            }),
+        }));
     };
 
     const applyHeaderLocationToDetails = async (locCode, locName) => {
-        updateState({ LocCode: locCode, LocName: locName });
+        if (!locCode || !state.WHCode || lookupConfirmationRef.current) return;
+        const whCode = state.WHCode;
+        const whName = state.WHName;
+        const headerUpdates = { LocCode: locCode, LocName: locName };
 
-        if (!state.detailRows.length) return;
-        const result = await Swal.fire({
-            icon: "question",
-            title: "Apply to Details?",
-            text: "Do you want to apply this Location to all item details?",
-            showCancelButton: true,
-            confirmButtonText: "Yes, update all",
-            cancelButtonText: "Header only",
-        });
-
-        if (result.isConfirmed) {
-            updateState({
-                detailRows: state.detailRows.map((row) => ({ ...row, locCode, locName })),
-            });
+        if (!state.detailRows.length) {
+            updateState(headerUpdates);
+            return;
         }
-    };
 
-    const handleCloseBranchModal = (row) => {
-        if (row) {
-            updateState({
-                branchCode: getValue(row, "branchCode", "BRANCH_CODE"),
-                branchName: getValue(row, "branchName", "BRANCH_NAME"),
-            });
-        }
-        updateState({ branchModalOpen: false });
-    };
+        const hasDifferentWarehouse = state.detailRows.some(
+            (row) => (row.whouseCode || whCode) !== whCode
+        );
+        const result = await confirmLookupChange(
+            "Apply Location?",
+            hasDifferentWarehouse
+                ? "Apply the selected location and its warehouse to all items? No updates the header only."
+                : "Apply the selected location to all items? No updates the header only.",
+            "Yes, apply",
+            "No",
+        );
 
-    const handleCloseWarehouseLookup = (row) => {
-        if (row) {
-            const whCode = getValue(row, "whCode", "WHCode", "WH_CODE", "whouseCode", "WHOUSE_CODE");
-            const whName = getValue(row, "whName", "WHName", "WH_NAME", "whouseName", "WHOUSE_NAME");
-
-            if (state.lookupSource === "detailWh" && state.selectedRowIndex !== null) {
-                updateDetailRow(state.selectedRowIndex, "whouseCode", whCode, {
+        if (!result?.isConfirmed && !isHeaderOnlyChoice(result)) return;
+        setState((prev) => ({
+            ...prev,
+            ...headerUpdates,
+            ...(result.isConfirmed ? {
+                detailRows: prev.detailRows.map((row) => ({
+                    ...row,
+                    whouseCode: whCode,
                     whouseName: whName,
-                    locCode: "",
-                });
-            } else {
-                applyHeaderWarehouseToDetails(whCode, whName);
-            }
-        }
-        updateState({ warehouseLookupOpen: false, lookupSource: "", selectedRowIndex: null });
+                    locCode,
+                    locName,
+                })),
+            } : {
+                detailRows: prev.detailRows.map((row) => ({
+                    ...row,
+                    locCode: row.locCode || ((row.whouseCode || prev.WHCode) === prev.WHCode ? prev.LocCode : ""),
+                })),
+            }),
+        }));
     };
 
-    const handleCloseLocationLookup = (row) => {
-        if (row) {
-            const locCode = getValue(row, "locCode", "LocCode", "LOC_CODE");
-            const locName = getValue(row, "locName", "LocName", "LOC_NAME");
+    const handleCloseBranchModal = async (row) => {
+        if (lookupConfirmationRef.current) return;
+        updateState({ branchModalOpen: false });
+        if (!row || isBranchLocked) return;
 
-            if (state.lookupSource === "detailLoc" && state.selectedRowIndex !== null) {
-                updateDetailRow(state.selectedRowIndex, "locCode", locCode, { locName });
-            } else {
-                applyHeaderLocationToDetails(locCode, locName);
-            }
+        const branchCode = String(getValue(row, "branchCode", "BRANCH_CODE")).trim();
+        const branchName = String(getValue(row, "branchName", "BRANCH_NAME")).trim();
+        if (!branchCode) {
+            Swal.fire({ icon: "warning", title: "Invalid Branch", text: "Please select a valid Branch." });
+            return;
         }
+        if (branchCode === state.branchCode) {
+            updateState({ branchCode, branchName: branchName || state.branchName });
+            return;
+        }
+
+        if (state.woNo || hasItemDetails || state.detailRowsGL?.length || state.WHCode || state.LocCode) {
+            const result = await confirmLookupChange(
+                "Change Branch?",
+                `Change to ${branchName || branchCode}? This clears the Work Order, warehouse, location, items and GL entries.`,
+                "Yes, change",
+                "No",
+            );
+            if (!result?.isConfirmed) return;
+        }
+
+        setShowTypeDropdown(false);
+        setState((prev) => ({
+            ...prev,
+            branchCode,
+            branchName,
+            WHCode: "", WHName: "", LocCode: "", LocName: "", selectedWH: "",
+            woNo: "", woId: "", woBranchCode: "", isOpenReferenceWO: false,
+            ...(prev.woNo ? { particular: "", remarks: "" } : {}),
+            detailRows: [], detailRowsGL: [],
+            selectedRowIndex: null, glRowIndex: null, lookupSource: "",
+        }));
+    };
+
+    const handleCloseWarehouseLookup = async (row) => {
+        if (lookupConfirmationRef.current) return;
+        const source = state.lookupSource;
+        const index = state.selectedRowIndex;
+        updateState({ warehouseLookupOpen: false, lookupSource: "", selectedRowIndex: null });
+        if (!row) return;
+
+        const whCode = String(getValue(row, "whCode", "WHCode", "WH_CODE", "whouseCode", "WHOUSE_CODE")).trim();
+        const whName = getValue(row, "whName", "WHName", "WH_NAME", "whouseName", "WHOUSE_NAME");
+        if (!whCode) return;
+
+        if (source === "detailWh" && index !== null) {
+            const currentWarehouse = state.detailRows[index]?.whouseCode || state.WHCode;
+            updateDetailRow(index, "whouseCode", whCode, {
+                whouseName: whName,
+                ...(currentWarehouse !== whCode ? { locCode: "", locName: "" } : {}),
+            });
+        } else {
+            await applyHeaderWarehouseToDetails(whCode, whName);
+        }
+    };
+
+    const handleCloseLocationLookup = async (row) => {
+        if (lookupConfirmationRef.current) return;
+        const source = state.lookupSource;
+        const index = state.selectedRowIndex;
         updateState({ locationLookupOpen: false, lookupSource: "", selectedRowIndex: null, selectedWH: "" });
+        if (!row) return;
+
+        const locCode = String(getValue(row, "locCode", "LocCode", "LOC_CODE")).trim();
+        const locName = getValue(row, "locName", "LocName", "LOC_NAME");
+        if (!locCode) return;
+
+        if (source === "detailLoc" && index !== null) {
+            updateDetailRow(index, "locCode", locCode, { locName });
+        } else {
+            await applyHeaderLocationToDetails(locCode, locName);
+        }
     };
 
     const handleCloseItemLookup = (payload) => {
-        if (!payload || isFormDisabled || hasWOReference) {
+        if (!payload) {
             updateState({ itemLookupOpen: false, selectedRowIndex: null });
             return;
         }
@@ -1582,6 +1717,17 @@ const FGPR = () => {
     const applyWOReference = (header, detailRowsFromResponse = null) => {
         if (!header) return;
 
+        const woBranchCode = String(getValue(header, "branchCode", "BRANCH_CODE")).trim();
+        const fgprBranchCode = String(state.branchCode || "").trim();
+        if (!woBranchCode || woBranchCode !== fgprBranchCode) {
+            Swal.fire({
+                icon: "warning",
+                title: "Branch Mismatch",
+                text: `Work Order branch (${woBranchCode || "Unknown"}) does not match the selected FGPR branch (${fgprBranchCode || "Not selected"}). Please reset and select the correct branch.`,
+            });
+            return;
+        }
+
         const rows = Array.isArray(detailRowsFromResponse)
             ? detailRowsFromResponse
             : header?.dt1 || header?.details || header?.detailRows || [];
@@ -1597,6 +1743,7 @@ const FGPR = () => {
         }
 
         const woNo = getValue(header, "woNo", "WO_NO", "WoNo", "WONo", "wo_no", "worNo", "WOR_NO") || state.woNo;
+        const woId = getValue(header, "woId", "wo_id", "WO_ID");
         const normalizedRows = Array.isArray(rows)
             ? rows.map((row, index) => normalizeDetailRow(
                 {
@@ -1610,6 +1757,9 @@ const FGPR = () => {
 
         updateState({
             woNo,
+            woId,
+            woBranchCode,
+            detailRowsGL: [],
             isOpenReferenceWO: true,
             particular: getValue(header, "remarks", "particular", "PARTICULAR") || state.particular,
             remarks: getValue(header, "remarks", "particular", "PARTICULAR") || state.remarks,
@@ -1623,8 +1773,16 @@ const FGPR = () => {
             typeof selectedWO === "string"
                 ? selectedWO
                 : getValue(selectedWO, "woNo", "WO_NO", "WoNo", "WONo", "wo_no", "worNo", "WOR_NO");
-        const selectedBranchCode =
-            getValue(selectedWO, "branchCode", "BRANCH_CODE") || state.branchCode;
+        const selectedBranchCode = String(state.branchCode || "").trim();
+        const lookupBranchCode = String(getValue(selectedWO, "branchCode", "BRANCH_CODE")).trim();
+        if (lookupBranchCode && lookupBranchCode !== selectedBranchCode) {
+            Swal.fire({
+                icon: "warning",
+                title: "Branch Mismatch",
+                text: `Work Order branch (${lookupBranchCode}) does not match the selected FGPR branch (${selectedBranchCode || "Not selected"}). Please reset and select the correct branch.`,
+            });
+            return;
+        }
 
         if (!selectedBranchCode) {
             Swal.fire({ icon: "info", title: "Branch Required", text: "Please select a branch first." });
@@ -1649,27 +1807,34 @@ const FGPR = () => {
             });
 
             const rows = parseWOResponse(response);
-            const header = rows[0];
+            // SearchWO/GetWO uses LIKE; never take an unrelated first result.
+            const matchingRows = rows.filter((row) =>
+                String(getValue(row, "woNo", "WO_NO", "worNo", "WOR_NO")).trim() === String(woNoToLoad).trim() &&
+                String(getValue(row, "branchCode", "BRANCH_CODE")).trim() === selectedBranchCode
+            );
+            const selectedWoId = String(getValue(selectedWO, "woId", "WO_ID")).trim();
+            const header = selectedWoId
+                ? matchingRows.find((row) => String(getValue(row, "woId", "WO_ID")).trim().toUpperCase() === selectedWoId.toUpperCase())
+                : matchingRows[0];
 
             if (!header) {
                 Swal.fire({
                     icon: "info",
                     title: "No Records",
-                    text: "Work Order was not found, has no remaining quantity, or is not yet closed. Only WO_STATUS = C can be loaded for FGPR.",
+                    text: "The exact Work Order was not found under the selected branch, has no remaining quantity, or is not yet closed. Please verify the branch and WO number.",
                 });
                 return;
             }
 
             const details = Array.isArray(header?.dt1) || Array.isArray(header?.details) || Array.isArray(header?.detailRows)
                 ? null
-                : rows;
+                : matchingRows;
 
             applyWOReference(
                 {
-                    ...selectedWO,
                     ...header,
-                    woNo: getValue(header, "woNo", "WO_NO", "WoNo", "WONo", "wo_no", "worNo", "WOR_NO") || woNoToLoad,
-                    branchCode: selectedBranchCode,
+                    woNo: getValue(header, "woNo", "WO_NO", "WoNo", "WONo", "wo_no", "worNo", "WOR_NO"),
+                    branchCode: getValue(header, "branchCode", "BRANCH_CODE"),
                 },
                 details,
             );
@@ -1689,7 +1854,12 @@ const FGPR = () => {
 
         const selectedWoNo = getValue(row, "woNo", "WO_NO", "WoNo", "WONo", "wo_no", "worNo", "WOR_NO");
 
-        if (!selectedWoNo || row?.dt1 || row?.details || row?.detailRows) {
+        if (!selectedWoNo) {
+            Swal.fire({ icon: "warning", title: "Invalid Work Order", text: "The selected record does not contain a Work Order number." });
+            return;
+        }
+        if (getValue(row, "branchCode", "BRANCH_CODE") &&
+            (row?.dt1 || row?.details || row?.detailRows)) {
             applyWOReference(row);
             return;
         }
@@ -1843,10 +2013,10 @@ const FGPR = () => {
                 className="w-full global-tran-td-inputclass-ui pr-7"
                 value={value || ""}
                 readOnly={!onChange || isFormDisabled}
-                disabled={isFormDisabled || !onLookup}
+                disabled={isFormDisabled}
                 onChange={(e) => onChange?.(e.target.value)}
             />
-            {!isFormDisabled && onLookup && (
+            {!isFormDisabled && (
                 <FontAwesomeIcon
                     icon={faMagnifyingGlass}
                     className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
@@ -1863,7 +2033,6 @@ const FGPR = () => {
         const style = getDetailCellStyle(key, width);
 
         const openDetailLookup = (source, modalKey) => {
-            if (isFormDisabled || (source === "detailItem" && hasWOReference)) return;
             updateState({
                 selectedRowIndex: index,
                 lookupSource: source,
@@ -1874,9 +2043,9 @@ const FGPR = () => {
 
         const renderers = {
             lineNo: () => <span>{index + 1}</span>,
-            itemCode: () => lookupCell(row.itemCode, hasWOReference ? null : () => openDetailLookup("detailItem", "itemLookupOpen")),
-            itemName: () => textInput(row.itemName, (v) => updateDetailRow(index, "itemName", v), { readOnly: hasWOReference }),
-            uomCode: () => textInput(row.uomCode, (v) => updateDetailRow(index, "uomCode", v), { readOnly: hasWOReference }),
+            itemCode: () => lookupCell(row.itemCode, () => openDetailLookup("detailItem", "itemLookupOpen")),
+            itemName: () => textInput(row.itemName, (v) => updateDetailRow(index, "itemName", v)),
+            uomCode: () => textInput(row.uomCode, (v) => updateDetailRow(index, "uomCode", v)),
             quantity: () => numberInput(row.quantity, (v) => updateDetailRow(index, "quantity", v), 6),
             unitCost: () => numberInput(row.unitCost, (v) => updateDetailRow(index, "unitCost", v), 6),
             itemAmount: () => readOnlyNumberInput(row.itemAmount ?? row.amount, 2),
@@ -2064,8 +2233,8 @@ const FGPR = () => {
                                         type="lookup"
                                         value={state.branchName || ""}
                                         readOnly
-                                        disabled={state.isFetchDisabled || state.isDocNoDisabled || isFormDisabled}
-                                        lookupDisabled={state.isFetchDisabled || isFormDisabled}
+                                        disabled={isBranchLocked}
+                                        lookupDisabled={isBranchLocked}
                                         onLookup={() => updateState({ branchModalOpen: true })}
                                     />
                                     <FieldRenderer
