@@ -394,15 +394,15 @@ useEffect(() => {
 
   const displayStatus = status || "OPEN";
   const statusMap = {
-    Open: "global-tran-stat-text-open-ui",
-    Finalized: "global-tran-stat-text-finalized-ui",
-    Cancelled: "global-tran-stat-text-closed-ui",
-    Closed: "global-tran-stat-text-finalized-ui",
+    OPEN: "global-tran-stat-text-open-ui",
+    FINALIZED: "global-tran-stat-text-finalized-ui",
+    CANCELLED: "global-tran-stat-text-closed-ui",
+    CLOSED: "global-tran-stat-text-finalized-ui",
   };
   const statusColor = statusMap[String(displayStatus).trim().toUpperCase()] || "";
-  const isFormDisabled =
-    isViewDocumentUrl ||
-    ["Finalized", "Cancelled", "Closed"].includes(displayStatus);
+  const isFormDisabled = isViewDocumentUrl || [displayStatus, documentStatus].some(value =>
+    ["F", "FINALIZED", "POSTED", "X", "CANCELLED", "CLOSED", "C"].includes(String(value || "").trim().toUpperCase())
+  );
   const isProductionTranType = String(state.tranType || "").trim().toUpperCase() === "PROD";
   const isCJOTranType = String(state.tranType || "").trim().toUpperCase() === "CJO";
   const isFgisCjoEnabled =
@@ -414,7 +414,7 @@ useEffect(() => {
   }));
   const preferWipDrAccount = true;
   const isOpenDocumentStatus = (value) =>
-    ["", "O", "Open"].includes(String(value ?? "").trim().toUpperCase());
+    ["", "O", "OPEN"].includes(String(value ?? "").trim().toUpperCase());
 
   const updateTotalsDisplay = (qtyNeeded) => {
     setTotals({
@@ -1953,7 +1953,7 @@ useEffect(() => {
     if (isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO) return;
 
     // Block if RC or Requesting Dept is blank
-    if (!rcCode || !reqRcCode) {
+    if (!isProductionTranType && (!rcCode || !reqRcCode)) {
       Swal.fire({
         icon: "warning",
         title: "Required Header Fields",
@@ -2096,6 +2096,7 @@ useEffect(() => {
 
 
   const handleDeleteRow = (index) => {
+    if (isFormDisabled) return;
     const updatedRows = [...detailRows];
     updatedRows.splice(index, 1);
 
@@ -2141,12 +2142,14 @@ useEffect(() => {
   };
 
   const handleDeleteRowGL = (index) => {
+    if (isFormDisabled) return;
     const updatedRows = [...(detailRowsGL || [])];
     updatedRows.splice(index, 1);
     updateState({ detailRowsGL: updatedRows, ...getGLTotalsState(updatedRows) });
   };
 
   const handleDetailChangeGL = async (index, field, value) => {
+    if (isFormDisabled) return;
     const updatedRowsGL = [...(detailRowsGLRef.current || [])];
     let row = { ...(updatedRowsGL[index] || createEmptyGlRow()) };
 
@@ -2267,6 +2270,7 @@ useEffect(() => {
   };
 
   const handleDetailChange = async (index, field, value, commit = false) => {
+    if (isFormDisabled) return;
     const updatedRows = [...detailRows];
     const row = { ...updatedRows[index] };
 
@@ -2365,6 +2369,10 @@ useEffect(() => {
   const handleActivityOption = async (action) => {
     if (isFormDisabled) return;
     if (!["Upsert", "GenerateGL"].includes(action)) return;
+    if (action === "Upsert" && !String(state.rcCode || "").trim()) {
+      useSwalErrorAlert("Required Field", "Responsibility Center is required.");
+      return;
+    }
 
     const preparedDetailRows = state.detailRows || [];
 
@@ -3639,10 +3647,10 @@ useEffect(() => {
   };
 
   const applyPickedWOIssueItem = async (header, item, selectedIndex = 0, inventoryRows = [], issueItems = []) => {
-    if (!header || !item) return;
+    if (!header || !item) return false;
 
     const pickedQty = getWOIssuePickedQty(item, item.pickingAllocations || inventoryRows);
-    if (pickedQty <= 0) return;
+    if (pickedQty <= 0) return false;
 
     const selectedWoNo =
       getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) ||
@@ -3684,10 +3692,12 @@ useEffect(() => {
       remarks: getFirstValue(header.remarks, header.particular, header.PARTICULAR) || state.remarks,
       detailRows: numberedRows,
       detailRowsGL: [],
+      showWOLookup: remainingIssueItems.length > 0,
     });
     setWOLookupIssueItems(remainingIssueItems);
     setWOLookupInventoryRows([]);
     setShowTypeDropdown(false);
+    return true;
   };
 
   const applyPickedWOReferenceItem = async (header, issueItems = []) => {
@@ -3964,26 +3974,17 @@ useEffect(() => {
       return;
     }
 
-    if (action === "auto-pick") {
-      if (!workOrder || !item) return;
+    if (action === "auto-pick" || action === "manual-pick") {
+      if (!workOrder || !item) return false;
       const pickedIssueItems = Array.isArray(issueItems) ? issueItems : woLookupIssueItems;
 
-      await applyPickedWOIssueItem(
+      return await applyPickedWOIssueItem(
         workOrder,
         item,
         selectedItemIndex,
         inventory,
         pickedIssueItems,
       );
-      return;
-    }
-
-    if (action === "manual-pick") {
-      const pickedIssueItems = Array.isArray(issueItems) ? issueItems : woLookupIssueItems;
-
-      setWOLookupIssueItems(pickedIssueItems);
-      setWOLookupInventoryRows([]);
-      return;
     }
 
     if (action === "load-all") {
@@ -4246,8 +4247,8 @@ useEffect(() => {
         id={`${field}-${index}`}
         className={`w-full global-tran-td-inputclass-ui ${options.className || ""}`.trim()}
         value={options.value ?? row[field] ?? ""}
-        readOnly={options.readOnly ?? rowLocked}
-        disabled={options.disabled ?? false}
+        readOnly={rowLocked || (options.readOnly ?? false)}
+        disabled={rowLocked || (options.disabled ?? false)}
         onChange={(e) => handleDetailChange(index, field, e.target.value)}
         onKeyDown={(e) => handleGridKeyDown(e, field, options)}
       />
@@ -4259,8 +4260,8 @@ useEffect(() => {
         id={`${field}-${index}`}
         className="w-full h-7 text-xs bg-transparent text-right focus:outline-none focus:ring-0"
         value={options.value ?? row[field] ?? ""}
-        readOnly={options.readOnly ?? rowLocked}
-        disabled={options.disabled ?? false}
+        readOnly={rowLocked || (options.readOnly ?? false)}
+        disabled={rowLocked || (options.disabled ?? false)}
         onChange={(e) => {
           const sanitizedValue = e.target.value.replace(/[^0-9.]/g, "");
           if (/^\d*\.?\d*$/.test(sanitizedValue) || sanitizedValue === "") {
@@ -4290,7 +4291,7 @@ useEffect(() => {
             className="w-full global-tran-td-inputclass-ui pr-6"
             value={displayValue || ""}
             readOnly
-            disabled={options.disabled ?? rowLocked}
+            disabled={rowLocked || (options.disabled ?? false)}
             onClick={() => !rowLocked && onLookup?.()}
             onKeyDown={(e) => handleGridKeyDown(e, field, { readOnly: true })}
           />
@@ -4406,7 +4407,7 @@ useEffect(() => {
         id={`${field}-${index}`}
         className={`w-full global-tran-td-inputclass-ui ${options.className || ""}`.trim()}
         value={row[field] || ""}
-        readOnly={options.readOnly ?? isFormDisabled}
+        readOnly={isFormDisabled || (options.readOnly ?? false)}
         onChange={(e) => handleDetailChangeGL(index, field, e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || options.readOnly || isFormDisabled) return;
@@ -4424,7 +4425,7 @@ useEffect(() => {
             id={`${field}-${index}`}
             className={`w-full pr-6 global-tran-td-inputclass-ui cursor-pointer ${options.className || ""}`.trim()}
             value={row[field] || ""}
-            readOnly={options.readOnly ?? true}
+            readOnly={isFormDisabled || (options.readOnly ?? true)}
             onChange={(e) => handleDetailChangeGL(index, field, e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || isFormDisabled) return;
@@ -4735,7 +4736,7 @@ useEffect(() => {
                   label="Warehouse"
                   type="lookup"
                   value={state.WHname || state.WHcode || ""}
-                  required
+                  required={!isProductionTranType}
                   readOnly
                   disabled={isFormDisabled}
                   lookupDisabled={isFormDisabled}
@@ -4747,7 +4748,7 @@ useEffect(() => {
                   label="Location"
                   type="lookup"
                   value={state.locName || state.locCode || ""}
-                  required
+                  required={!isProductionTranType}
                   readOnly
                   disabled={isFormDisabled}
                   lookupDisabled={isFormDisabled}
@@ -5083,9 +5084,9 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={handleAddRowClick}
-                  disabled={isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO || !rcCode || !reqRcCode}
+                  disabled={isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO || (isProductionTranType ? !state.branchCode : !rcCode || !reqRcCode)}
                   className={`global-tran-tab-footer-button-add-ui ${
-                    isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO || !rcCode || !reqRcCode
+                    isFormDisabled || state.isOpenReferenceWO || state.isOpenReferenceCJO || (isProductionTranType ? !state.branchCode : !rcCode || !reqRcCode)
                       ? "opacity-50 cursor-not-allowed"
                       : ""
                   }`}

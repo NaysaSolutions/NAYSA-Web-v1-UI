@@ -30,6 +30,7 @@ import WarehouseLookupModal from "../../../Lookup/SearchWareMast.jsx";
 import LocationLookupModal from "../../../Lookup/SearchLocation.jsx";
 import COAMastLookupModal from "../../../Lookup/SearchCOAMast.jsx";
 import GlobalLookupModalv1 from "../../../Lookup/SearchGlobalLookupv1.jsx";
+import WOLookupModal from "../../../Lookup/SearchWOIS.jsx";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import FieldRenderer from "@/NAYSA Cloud/Global/FieldRenderer.jsx";
 
@@ -108,6 +109,8 @@ useEffect(() => {
   const { resetFlag } = useReset();
 
   const [topTab, setTopTab] = useState("details"); // "details" | "history"
+  const [showWOLookup, setShowWOLookup] = useState(false);
+  const [woIssueItems, setWOIssueItems] = useState([]);
 
   const [state, setState] = useState({
     // HS Option / Currency
@@ -150,6 +153,13 @@ useEffect(() => {
     reqRcCode: "",
     reqRcName: "",
     attention: "",
+    tranType: "REG",
+    rmisTranTypes: [],
+    woNo: "",
+    bomCode: "",
+    bomItemCode: "",
+    bomItemName: "",
+    bomUomCode: "",
     vendCOde: "",
     vendName: "",
     selectedWH: "",
@@ -368,11 +378,20 @@ useEffect(() => {
     CLOSED: "global-tran-stat-text-finalized-ui",
   };
   const statusColor = statusMap[String(displayStatus).trim().toUpperCase()] || "";
-  const isFormDisabled =
-    isViewDocumentUrl ||
-    ["FINALIZED", "CANCELLED", "CLOSED"].includes(displayStatus);
+  const isFormDisabled = isViewDocumentUrl || [displayStatus, documentStatus].some(value =>
+    ["F", "FINALIZED", "POSTED", "X", "CANCELLED", "CLOSED", "C"].includes(String(value || "").trim().toUpperCase())
+  );
   const isOpenDocumentStatus = (value) =>
     ["", "O", "OPEN"].includes(String(value ?? "").trim().toUpperCase());
+  const isProductionTranType = state.tranType === "PROD";
+  const hasWOReference = isProductionTranType && !!state.woNo && detailRows.length > 0;
+  const isItemLookupDisabled = isFormDisabled || hasWOReference || (isProductionTranType
+    ? !state.branchCode
+    : !rcCode || !reqRcCode || !state.WHcode);
+  const rmisTranTypeOptions = (state.rmisTranTypes || []).map((type) => ({
+    value: String(type.DROPDOWN_CODE || "").trim(),
+    label: String(type.DROPDOWN_NAME || type.DROPDOWN_CODE || "").trim(),
+  }));
 
   const updateTotalsDisplay = (qtyNeeded) => {
     setTotals({
@@ -452,6 +471,9 @@ useEffect(() => {
   // ==========================
 
   const handleReset = () => {
+    setShowTypeDropdown(false);
+    setShowWOLookup(false);
+    setWOIssueItems([]);
     loadDocDropDown();
     loadDocControl();
     loadCompanyData();
@@ -463,6 +485,12 @@ useEffect(() => {
       branchCode: currentUserRow?.branchCode||"",
       branchName: currentUserRow?.branchName||"",
       cutoffCode: "",
+      tranType: "REG",
+      woNo: "",
+      bomCode: "",
+      bomItemCode: "",
+      bomItemName: "",
+      bomUomCode: "",
       rcCode: "",
       rcName: "",
       reqRcCode: "",
@@ -742,12 +770,13 @@ useEffect(() => {
   };
 
   const loadDocDropDown = async () => {
-    const data = await useTopDocDropDown(docType, "POTRAN_TYPE");
-    if (data) {
-      updateState({
-        poTranTypes: data,
-        selectedPoTranType: data[0]?.DROPDOWN_CODE ?? "",
-      });
+    const data = await useTopDocDropDown(docType, "RMISTRAN_TYPE");
+    const supportedTypes = (data || []).filter(type =>
+      ["REG", "PROD"].includes(String(type.DROPDOWN_CODE || "").trim())
+    );
+    updateState({ rmisTranTypes: supportedTypes });
+    if (!supportedTypes.length) {
+      useSwalErrorAlert("RMIS Tran Type", "No transaction types are configured in HS Dropdown.");
     }
   };
 
@@ -832,6 +861,12 @@ useEffect(() => {
         documentID: "",
         documentStatus: "",
         status: "OPEN",
+        tranType: "REG",
+        woNo: "",
+        bomCode: "",
+        bomItemCode: "",
+        bomItemName: "",
+        bomUomCode: "",
         isDocNoDisabled: false,
         isFetchDisabled: false,
         WHcode: "",
@@ -901,6 +936,8 @@ useEffect(() => {
           sltypeCode: item.sltypeCode || item.slTypeCode || item.sltype_code || "",
           slCode: item.slCode || item.sl_code || "",
           groupId: item.groupId || item.group_id || "",
+          sourceWOLineNo: item.sourceWOLineNo || String(item.groupId || item.group_id || "").split(":")[1] || "",
+          pickingAllocations: parseRetrievedArray(item.pickingAllocations),
           uniqueKey: item.uniqueKey || item.unique_key || "",
           operation: item.operation || "S",
           oldValue: item.oldValue || item.old_value || "",
@@ -994,6 +1031,12 @@ useEffect(() => {
         documentStatus: getFirstValue(data.rmisStatus, data.rmis_status),
         status: getFirstValue(data.docStatus, data.rmisStatus, data.status, "OPEN"),
         documentID: getFirstValue(data.rmisId, data.rmis_id),
+        tranType: data.tranType || "REG",
+        woNo: data.woNo || "",
+        bomCode: data.bomCode || "",
+        bomItemCode: data.bomItemCode || "",
+        bomItemName: data.bomItemName || "",
+        bomUomCode: data.bomUomCode || "",
         documentNo: getFirstValue(data.rmisNo, data.rmis_no, rmisNo),
         branchCode: getFirstValue(data.branchCode, data.branch_code, branchCode),
         header: { rr_date: rmisDateForHeader },
@@ -1307,22 +1350,12 @@ useEffect(() => {
 
   // When user clicks the "Add Line" button
   const handleAddRowClick = () => {
-    // Block if RC or Requesting Dept is blank
-    if (!rcCode || !reqRcCode) {
-      Swal.fire({
-        icon: "warning",
-        title: "Required Header Fields",
-        text: "Please select both Responsibility Center and Requesting Dept before adding PR lines.",
-        timer: 2500,
-        showConfirmButton: false,
-      });
+    if (isItemLookupDisabled) return;
+    if (isProductionTranType) {
+      setShowTypeDropdown(prev => !prev);
       return;
     }
-
-    if (isFormDisabled) return;
-
-    // Toggle dropdown
-    setShowTypeDropdown((prev) => !prev);
+    handleOpenRMLookup();
   };
 
   // When user picks FG / MS / RM
@@ -1365,7 +1398,102 @@ useEffect(() => {
     setShowTypeDropdown(false);
   };
 
+  const handleTranTypeChange = async (tranType) => {
+    if (isFormDisabled || tranType === state.tranType) return;
+    if (detailRows.length) {
+      const result = await Swal.fire({
+        title: "Change Transaction Type?",
+        text: "Existing item details and Work Order reference will be cleared.",
+        icon: "warning", showCancelButton: true, confirmButtonText: "Yes, change",
+      });
+      if (!result.isConfirmed) return;
+    }
+    updateState({ tranType, woNo: "", bomCode: "", bomItemCode: "", bomItemName: "", bomUomCode: "", detailRows: [], detailRowsGL: [] });
+    setWOIssueItems([]);
+    setShowTypeDropdown(false);
+    updateTotalsDisplay(0);
+  };
+
+  const handleOpenWOReference = () => {
+    if (isFormDisabled || !isProductionTranType) return;
+    if (!state.branchCode) {
+      useSwalErrorAlert("Work Order Reference", "Select Branch first.");
+      return;
+    }
+    setWOIssueItems([]);
+    setShowTypeDropdown(false);
+    setShowWOLookup(true);
+  };
+
+  const handleSelectWOReference = (workOrder) => {
+    const rows = parseRetrievedArray(workOrder?.dt1);
+    const sameWO = state.woNo === workOrder?.woNo;
+    setWOIssueItems(rows.map((item) => {
+      const sourceLine = item.sourceWOLineNo || item.lnNo;
+      const existing = sameWO ? detailRows.filter(row => Number(row.sourceWOLineNo) === Number(sourceLine)) : [];
+      return {
+        ...item,
+        groupId: `WO_LINE:${sourceLine}`,
+        sourceWOLineNo: sourceLine,
+        pickingAllocations: existing.flatMap(row => row.pickingAllocations || []),
+      };
+    }));
+  };
+
+  const handleApplyWOPicking = async ({ action, workOrder, item, allocations = [], selectedItemIndex }) => {
+    if (isFormDisabled || !workOrder) return false;
+    if (action === "load-all") {
+      useSwalErrorAlert("Work Order Picking", "Pick the required RM stock using Manual Pick or Auto Pick.");
+      return;
+    }
+    if (action === "reset") {
+      const sourceLine = item?.sourceWOLineNo || item?.lnNo;
+      const rows = detailRows.filter(row => Number(row.sourceWOLineNo) !== Number(sourceLine));
+      updateState({ detailRows: rows, detailRowsGL: [] });
+      updateTotalsDisplay(rows.reduce((sum, row) => sum + (parseFormattedNumber(row.quantity) || 0), 0));
+      return;
+    }
+    if (!["manual-pick", "auto-pick"].includes(action) || !item || !allocations.length) return false;
+    if (state.woNo && state.woNo !== workOrder.woNo && detailRows.length) {
+      const result = await Swal.fire({ title: "Change Work Order?", text: "Existing item details will be replaced.", icon: "warning", showCancelButton: true });
+      if (!result.isConfirmed) return false;
+    }
+    const sourceLine = item.sourceWOLineNo || item.lnNo;
+    const pickedRows = allocations.map((allocation) => {
+      const quantity = Number(allocation.pickQty || 0);
+      const unitCost = Number(allocation.unitCost ?? allocation.wac ?? 0);
+      const groupId = `WO_LINE:${sourceLine}:${allocation.rmFifoLocId || allocation.rmWacLocId}`;
+      return {
+        ...item, groupId, sourceWOLineNo: sourceLine,
+        quantity: formatNumber(quantity, 6), unitCost: formatNumber(unitCost, 6),
+        amount: formatNumber(quantity * unitCost, 2), itemAmount: formatNumber(quantity * unitCost, 2),
+        qtyHand: formatNumber(allocation.qtyHand || 0, 6), qtyOnHand: formatNumber(allocation.qtyHand || 0, 6),
+        whouseCode: allocation.warehouseCode, whouseName: allocation.warehouseCode,
+        locCode: allocation.locationCode, locName: allocation.locationCode,
+        lotNo: allocation.lotNo || "", bbDate: formatDateOnly(allocation.bestBeforeDate),
+        qstatCode: allocation.qualityStatus || "", itemStat: allocation.qualityStatus || "",
+        drAcctCode: item.drAcctCode || item.acctCode || "", acctCode: item.drAcctCode || item.acctCode || "",
+        rcCode: state.rcCode, operation: "S", pickingAllocations: [allocation],
+      };
+    });
+    const rows = [
+      ...(state.woNo === workOrder.woNo ? detailRows.filter(row => Number(row.sourceWOLineNo) !== Number(sourceLine)) : []),
+      ...pickedRows,
+    ].map((row, index) => ({ ...row, lnNo: index + 1 }));
+    updateState({
+      woNo: workOrder.woNo, bomCode: workOrder.bomCode || "",
+      bomItemCode: workOrder.itemCode || "", bomItemName: workOrder.itemName || "", bomUomCode: workOrder.uomCode || "",
+      detailRows: rows, detailRowsGL: [],
+    });
+    const remainingItems = woIssueItems.filter((_, index) => index !== selectedItemIndex);
+    setWOIssueItems(remainingItems);
+    if (!remainingItems.length) setShowWOLookup(false);
+    updateTotalsDisplay(rows.reduce((sum, row) => sum + (parseFormattedNumber(row.quantity) || 0), 0));
+    return true;
+  };
+
   const handleOpenRMLookup = async () => {
+    if (isProductionTranType) { handleOpenWOReference(); return; }
     if (isFormDisabled) return;
 
     if (!state.WHcode) {
@@ -1440,6 +1568,7 @@ useEffect(() => {
 
 
   const handleDeleteRow = (index) => {
+    if (isFormDisabled) return;
     const updatedRows = [...detailRows];
     updatedRows.splice(index, 1);
 
@@ -1485,12 +1614,14 @@ useEffect(() => {
   };
 
   const handleDeleteRowGL = (index) => {
+    if (isFormDisabled) return;
     const updatedRows = [...(detailRowsGL || [])];
     updatedRows.splice(index, 1);
     updateState({ detailRowsGL: updatedRows, ...getGLTotalsState(updatedRows) });
   };
 
   const handleDetailChangeGL = async (index, field, value) => {
+    if (isFormDisabled) return;
     const updatedRowsGL = [...(detailRowsGLRef.current || [])];
     let row = { ...(updatedRowsGL[index] || createEmptyGlRow()) };
 
@@ -1591,6 +1722,8 @@ useEffect(() => {
   };
 
   const handleDetailChange = async (index, field, value, commit = false) => {
+    if (isFormDisabled) return;
+    if (isProductionTranType && ["quantity", "unitCost", "amount", "itemCode", "whouseCode", "locCode", "lotNo", "bbDate", "itemStat"].includes(field)) return;
     const updatedRows = [...detailRows];
     const row = { ...updatedRows[index] };
 
@@ -1679,6 +1812,10 @@ useEffect(() => {
   const handleActivityOption = async (action) => {
     if (isFormDisabled) return;
     if (!["Upsert", "GenerateGL"].includes(action)) return;
+    if (action === "Upsert" && !String(state.rcCode || "").trim()) {
+      useSwalErrorAlert("Required Field", "Responsibility Center is required.");
+      return;
+    }
 
     const formatDateForSql = (value) => {
       if (!value) return null;
@@ -1771,6 +1908,12 @@ useEffect(() => {
         cutoffCode: cutoffCode || "",
 
         refNo: attention || "",
+        tranType: state.tranType || "REG",
+        woNo: state.woNo || "",
+        bomCode: state.bomCode || "",
+        bomItemCode: state.bomItemCode || "",
+        bomItemName: state.bomItemName || "",
+        bomUomCode: state.bomUomCode || "",
         rcCode: rcCode || "",
         reqRcCode: reqRcCode || "",
         reqRcName: reqRcName || "",
@@ -1803,6 +1946,8 @@ useEffect(() => {
             lineNo: String(index + 1),
 
             itemCode: row.itemCode || "",
+            sourceWOLineNo: row.sourceWOLineNo || "",
+            pickingAllocations: row.pickingAllocations || [],
             itemName: row.itemName || "",
             categCode: row.categCode || "",
             uomCode: row.uomCode || "",
@@ -2089,12 +2234,21 @@ useEffect(() => {
     updateState({ showSpinner: false });
   };
 
-  const handleCloseBranchModal = (selectedBranch) => {
+  const handleCloseBranchModal = async (selectedBranch) => {
+    if (selectedBranch && selectedBranch.branchCode !== state.branchCode && isProductionTranType && detailRows.length) {
+      const result = await Swal.fire({ title: "Change Branch?", text: "Work Order reference and picked items will be cleared.", icon: "warning", showCancelButton: true });
+      if (!result.isConfirmed) { updateState({ branchModalOpen: false }); return; }
+    }
     if (selectedBranch) {
       updateState({
         branchCode: selectedBranch.branchCode,
         branchName: selectedBranch.branchName,
+        ...(isProductionTranType && selectedBranch.branchCode !== state.branchCode ? {
+          woNo: "", bomCode: "", bomItemCode: "", bomItemName: "", bomUomCode: "",
+          detailRows: [], detailRowsGL: [], WHcode: "", WHname: "", locCode: "", locName: "",
+        } : {}),
       });
+      if (isProductionTranType && selectedBranch.branchCode !== state.branchCode) updateTotalsDisplay(0);
     }
     updateState({ branchModalOpen: false });
   };
@@ -2361,7 +2515,7 @@ useEffect(() => {
   const rmisGlEnterNextRowZeroClearFields = ["debit", "credit", "debitFx1", "creditFx1", "debitFx2", "creditFx2"];
 
   const handleAddBlankRow = (index) => {
-    if (isFormDisabled) return;
+    if (isFormDisabled || isProductionTranType) return;
 
     const blankRow = {
       itemCode: "",
@@ -2400,7 +2554,7 @@ useEffect(() => {
   const renderRMISDetailCell = (columnKey, row, index) => {
     const columnWidth = getRMISDetailFallbackWidth(columnKey);
     const style = getRMISDetailCellStyle(columnKey, columnWidth);
-    const rowLocked = isFormDisabled;
+    const rowLocked = isFormDisabled || isProductionTranType;
 
     const focusDetailCell = (field, nextIndex) => {
       const nextEl = document.getElementById(`${field}-${nextIndex}`);
@@ -2456,8 +2610,8 @@ useEffect(() => {
         id={`${field}-${index}`}
         className={`w-full global-tran-td-inputclass-ui ${options.className || ""}`.trim()}
         value={options.value ?? row[field] ?? ""}
-        readOnly={options.readOnly ?? rowLocked}
-        disabled={options.disabled ?? false}
+        readOnly={rowLocked || (options.readOnly ?? false)}
+        disabled={rowLocked || (options.disabled ?? false)}
         onChange={(e) => handleDetailChange(index, field, e.target.value)}
         onKeyDown={(e) => handleGridKeyDown(e, field, options)}
       />
@@ -2469,8 +2623,8 @@ useEffect(() => {
         id={`${field}-${index}`}
         className="w-full h-7 text-xs bg-transparent text-right focus:outline-none focus:ring-0"
         value={options.value ?? row[field] ?? ""}
-        readOnly={options.readOnly ?? rowLocked}
-        disabled={options.disabled ?? false}
+        readOnly={rowLocked || (options.readOnly ?? false)}
+        disabled={rowLocked || (options.disabled ?? false)}
         onChange={(e) => {
           const sanitizedValue = e.target.value.replace(/[^0-9.]/g, "");
           if (/^\d*\.?\d*$/.test(sanitizedValue) || sanitizedValue === "") {
@@ -2500,7 +2654,7 @@ useEffect(() => {
             className="w-full global-tran-td-inputclass-ui pr-6"
             value={displayValue || ""}
             readOnly
-            disabled={options.disabled ?? rowLocked}
+            disabled={rowLocked || (options.disabled ?? false)}
             onClick={() => !rowLocked && onLookup?.()}
             onKeyDown={(e) => handleGridKeyDown(e, field, { readOnly: true })}
           />
@@ -2583,7 +2737,7 @@ useEffect(() => {
         id={`${field}-${index}`}
         className={`w-full global-tran-td-inputclass-ui ${options.className || ""}`.trim()}
         value={row[field] || ""}
-        readOnly={options.readOnly ?? isFormDisabled}
+        readOnly={isFormDisabled || (options.readOnly ?? false)}
         onChange={(e) => handleDetailChangeGL(index, field, e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || options.readOnly || isFormDisabled) return;
@@ -2601,7 +2755,7 @@ useEffect(() => {
             id={`${field}-${index}`}
             className={`w-full pr-6 global-tran-td-inputclass-ui cursor-pointer ${options.className || ""}`.trim()}
             value={row[field] || ""}
-            readOnly={options.readOnly ?? true}
+            readOnly={isFormDisabled || (options.readOnly ?? true)}
             onChange={(e) => handleDetailChangeGL(index, field, e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || isFormDisabled) return;
@@ -2818,6 +2972,13 @@ useEffect(() => {
                   disabled={isFormDisabled}
                   onChange={(val) => updateState({ attention: val })}
                 />
+
+                <FieldRenderer
+                  id="tranType" label="Tran Type" type="select"
+                  value={state.tranType || "REG"} disabled={isFormDisabled}
+                  options={rmisTranTypeOptions}
+                  onChange={handleTranTypeChange}
+                />
               </div>
 
               {/* Column 2 */}
@@ -2863,7 +3024,7 @@ useEffect(() => {
                   label="Warehouse"
                   type="lookup"
                   value={state.WHname || state.WHcode || ""}
-                  required
+                  required={!isProductionTranType}
                   readOnly
                   disabled={isFormDisabled}
                   lookupDisabled={isFormDisabled}
@@ -2875,7 +3036,7 @@ useEffect(() => {
                   label="Location"
                   type="lookup"
                   value={state.locName || state.locCode || ""}
-                  required
+                  required={!isProductionTranType}
                   readOnly
                   disabled={isFormDisabled}
                   lookupDisabled={isFormDisabled}
@@ -2886,6 +3047,17 @@ useEffect(() => {
 
               {/* Column 3 */}
               <div className="global-tran-textbox-group-div-ui">
+                {isProductionTranType ? (
+                  <>
+                    <FieldRenderer id="woNo" label="Work Order No." type="lookup" value={state.woNo || ""}
+                      required readOnly disabled={isFormDisabled} lookupDisabled={isFormDisabled} onLookup={handleOpenWOReference} />
+                    <FieldRenderer id="bomCode" label="BOM Code" type="text" value={state.bomCode || ""} disabled readOnly />
+                    <FieldRenderer id="bomItemCode" label="BOM Item Code" type="text" value={state.bomItemCode || ""} disabled readOnly />
+                    <FieldRenderer id="bomItemName" label="BOM Item Description" type="text" value={state.bomItemName || ""} disabled readOnly />
+                    <FieldRenderer id="bomUomCode" label="BOM UOM" type="text" value={state.bomUomCode || ""} disabled readOnly />
+                  </>
+                ) : (
+                  <>
                 <FieldRenderer
                   id="vendCode"
                   label="Employee Code"
@@ -2931,6 +3103,8 @@ useEffect(() => {
                   disabled={isFormDisabled}
                   onChange={(val) => updateState({ custName: val })}
                 />
+                  </>
+                )}
               </div>
 
               <div className="col-span-full">
@@ -3000,6 +3174,7 @@ useEffect(() => {
                             <button
                               type="button"
                               className="global-tran-td-button-add-ui"
+                              disabled={isProductionTranType}
                               onClick={() => handleAddBlankRow(originalIndex)}
                             >
                               <FontAwesomeIcon icon={faPlus} />
@@ -3025,16 +3200,34 @@ useEffect(() => {
           {/* Detail Footer: Add Button + Total */}
           <div className="global-tran-tab-footer-main-div-ui">
             <div className="global-tran-tab-footer-button-div-ui">
-              <div className="inline-block">
+              <div className="relative inline-block">
+                {showTypeDropdown && isProductionTranType && !hasWOReference && (
+                  <div className="absolute bottom-[110%] left-0 z-[9999] mb-2 w-[220px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_10px_24px_rgba(15,23,42,0.16)] dark:border-slate-700 dark:bg-slate-800">
+                    <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-700">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-slate-500">Add Item</div>
+                    </div>
+                    <div className="p-1.5">
+                      <button type="button" onClick={handleOpenWOReference}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-all duration-150 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-100 dark:hover:bg-slate-700">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-slate-700 dark:text-blue-300"><FontAwesomeIcon icon={faSearch} /></span>
+                          <div className="flex flex-col items-start"><span>Open Reference WO</span><span className="text-[10px] font-normal text-slate-400 dark:text-slate-500">Pick RM items from Work Order</span></div>
+                        </div>
+                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-slate-700 dark:text-blue-300">WO</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <button
-                  onClick={handleOpenRMLookup}
-                  disabled={isFormDisabled || !rcCode || !reqRcCode || !state.WHcode}
+                  type="button"
+                  onClick={handleAddRowClick}
+                  disabled={isItemLookupDisabled}
                   className={`global-tran-tab-footer-button-add-ui ${
-                    isFormDisabled || !rcCode || !reqRcCode || !state.WHcode
+                    isItemLookupDisabled
                       ? "opacity-50 cursor-not-allowed"
                       : ""
                   }`}
-                  style={{ visibility: isFormDisabled ? "hidden" : "visible" }}
+                  style={{ visibility: isFormDisabled || hasWOReference ? "hidden" : "visible" }}
                 >
                   <FontAwesomeIcon icon={faPlus} className="mr-2" />
                   Add
@@ -3194,6 +3387,18 @@ useEffect(() => {
       </div>
 
       {/* MODALS */}
+      {showWOLookup && (
+        <WOLookupModal
+          isOpen={showWOLookup} inventoryType="RM" stageOnly
+          branchCode={state.branchCode} whouseCode={state.WHcode} locCode={state.locCode}
+          endpoint="getRMISWO" docType="RMIS" moduleLabel="RMIS"
+          documentID={documentID || ""} documentNo={documentNo || ""} userCode={state.userCode || ""}
+          title="Search Work Order" subtitle="Open or released Work Orders with remaining RM requirements"
+          noRecordMessage="No Work Order with remaining RM requirements found."
+          issueItems={woIssueItems} onSelectWorkOrder={handleSelectWOReference}
+          onApply={handleApplyWOPicking} onClose={() => setShowWOLookup(false)}
+        />
+      )}
       {branchModalOpen && (
         <BranchLookupModal
           isOpen={branchModalOpen}

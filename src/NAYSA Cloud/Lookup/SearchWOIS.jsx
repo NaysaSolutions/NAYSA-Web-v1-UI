@@ -14,6 +14,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 
 import { fetchDataJson, postRequest } from "../Configuration/BaseURL.jsx";
+import { LoadingSpinner } from "../Global/utilities.jsx";
 
 /**
  * SearchWOIS
@@ -56,6 +57,8 @@ const SearchWOIS = ({
   requestMethod = "post",
   docType = "FGIS",
   moduleLabel = "FGIS",
+  inventoryType = "FG",
+  stageOnly = false,
   documentID = "",
   documentNo = "",
   userCode = "",
@@ -186,7 +189,8 @@ const SearchWOIS = ({
     return "FG";
   };
 
-  const isFGIssueItem = (issueItem = {}) => getIssueInventoryType(issueItem) === "FG";
+  const isSupportedIssueItem = (issueItem = {}) =>
+    getIssueInventoryType(issueItem) === inventoryType;
 
   const getIssueItemCode = (issueItem = {}) =>
     valueOf(issueItem, "itemCode", "ITEM_CODE", "item_code", "fgCode", "FG_CODE", "rmCode", "RM_CODE", "msCode", "MS_CODE");
@@ -199,6 +203,7 @@ const SearchWOIS = ({
 
     return {
       FG: "getFGUpdateStockAllocation",
+      RM: "getRMUpdateStockAllocation",
     }[invType];
   };
 
@@ -218,7 +223,8 @@ const SearchWOIS = ({
     const { fifoProp, wacProp, fifoSql, wacSql } = getStockIdKeys(issueItem);
     const qtyHandValue = valueOf(row, "onHandQty", "qtyHand", "qtyOnHand", "QTY_HAND", "ON_HAND_QTY") || 0;
     const qtyAllocatedValue = valueOf(row, "allocatedQty", "qtyAllocated", "QTY_ALLOCATED") || 0;
-    const qtyAvailableValue = valueOf(row, "remainingAvailable", "qtyAvailable", "QTY_AVAILABLE") || qtyHandValue;
+    const availableValue = valueOf(row, "remainingAvailable", "qtyAvailable", "QTY_AVAILABLE");
+    const qtyAvailableValue = availableValue === "" ? qtyHandValue : availableValue;
     const qtyPickedValue = valueOf(row, "pickQty", "qtyPicked", "QTY_PICKED") || 0;
     const unitCostValue = valueOf(row, "unitCost", "unit_cost", "UNIT_COST", "cost", "itemCost", "unitPrice", "wac", "WAC") || 0;
     const wacValue = valueOf(row, "wac", "WAC", "unitCost", "unit_cost", "UNIT_COST") || 0;
@@ -228,7 +234,7 @@ const SearchWOIS = ({
       id: valueOf(row, "id", "ID") || `${valueOf(row, "stockCardRefId", "STOCK_CARD_REF_ID") || index}`,
       lnNo: valueOf(row, "priorityNo", "lineNo", "LINE_NO") || index + 1,
       itemCode:
-        valueOf(row, "itemCode", "ITEM_CODE", "item_code", "fgCode", "FG_CODE") ||
+        valueOf(row, "itemCode", "ITEM_CODE", "item_code", "fgCode", "FG_CODE", "rmCode", "RM_CODE") ||
         getIssueItemCode(issueItem),
       whCode: valueOf(row, "warehouseCode", "whouseCode", "whCode", "WH_CODE"),
       whouseCode: valueOf(row, "warehouseCode", "whouseCode", "whCode", "WH_CODE"),
@@ -276,6 +282,8 @@ const SearchWOIS = ({
         whouseCode,
         locCode,
         docType,
+        documentID,
+        documentNo,
       };
 
       const response =
@@ -364,7 +372,7 @@ const SearchWOIS = ({
   });
 
   const loadAllocationRows = async (issueItem, index = 0) => {
-    if (!isFGIssueItem(issueItem)) {
+    if (!isSupportedIssueItem(issueItem)) {
       setAllocationRows([]);
       setExistingAllocations([]);
       return;
@@ -390,7 +398,17 @@ const SearchWOIS = ({
 
       const result = parseSprocResult(response);
       const stockRows = Array.isArray(result?.stockRows) ? result.stockRows : [];
-      setAllocationRows(stockRows.map((row, rowIndex) => normalizeAllocationRow(row, rowIndex, issueItem)));
+      setAllocationRows(stockRows.map((row, rowIndex) => {
+        const normalized = normalizeAllocationRow(row, rowIndex, issueItem);
+        if (!stageOnly || !Array.isArray(issueItem.pickingAllocations)) return normalized;
+        const { fifoProp, wacProp } = getStockIdKeys(issueItem);
+        const staged = issueItem.pickingAllocations.find(pick =>
+          (normalized[fifoProp] && String(pick[fifoProp]) === String(normalized[fifoProp])) ||
+          (normalized[wacProp] && String(pick[wacProp]) === String(normalized[wacProp]))
+        );
+        const pickQty = num(staged?.pickQty);
+        return { ...normalized, pickQty, qtyPicked: pickQty, balance: Math.max(num(getQtyAvailable(normalized)) - pickQty, 0) };
+      }));
       setExistingAllocations(Array.isArray(result?.existingAllocations) ? result.existingAllocations : []);
     } catch (error) {
       console.error("WOIS allocation lookup error:", error);
@@ -571,34 +589,23 @@ const SearchWOIS = ({
 
     const { nextIssueItems, nextSelectedItem } = applyPickedRowsToIssueItems(rows);
 
-    if (!documentID || !documentNo || !getIssueGroupId(selectedItem)) {
-      await onApply?.({
-        action,
-        workOrder: selectedWO,
-        item: nextSelectedItem,
-        selectedItemIndex,
-        issueItems: nextIssueItems,
-        inventory: rows,
-        allocations: pickedAllocations,
-        stagedOnly: true,
-      });
-      return true;
-    }
-
     setAllocationLoading(true);
 
     try {
-      await postRequest(endpoint, {
-        mode: "SaveAlloc",
-        params: JSON.stringify({
-          json_data: {
-            ...buildAllocationBasePayload(selectedItem, selectedItemIndex),
-            dt1: pickedAllocations,
-          },
-        }),
-      });
+      const stagedOnly = stageOnly || !documentID || !documentNo || !getIssueGroupId(selectedItem);
+      if (!stagedOnly) {
+        await postRequest(endpoint, {
+          mode: "SaveAlloc",
+          params: JSON.stringify({
+            json_data: {
+              ...buildAllocationBasePayload(selectedItem, selectedItemIndex),
+              dt1: pickedAllocations,
+            },
+          }),
+        });
+      }
 
-      await onApply?.({
+      const applied = await onApply?.({
         action,
         workOrder: selectedWO,
         item: nextSelectedItem,
@@ -606,8 +613,9 @@ const SearchWOIS = ({
         issueItems: nextIssueItems,
         inventory: rows,
         allocations: pickedAllocations,
+        stagedOnly,
       });
-      return true;
+      return applied !== false;
     } catch (error) {
       console.error("WOIS save allocation error:", error);
       Swal.fire({
@@ -651,7 +659,7 @@ const SearchWOIS = ({
       );
     }
 
-    if (!isFGIssueItem(selectedItem)) return 0;
+    if (!isSupportedIssueItem(selectedItem)) return 0;
 
     return num(
       valueOf(
@@ -771,7 +779,7 @@ const SearchWOIS = ({
   const handleReset = async () => {
     if (selectedItem && documentID && getIssueGroupId(selectedItem)) {
       const endpoint = getAllocationEndpoint(selectedItem);
-      if (endpoint) {
+      if (endpoint && !stageOnly) {
         try {
           setAllocationLoading(true);
           await postRequest(endpoint, {
@@ -805,6 +813,7 @@ const SearchWOIS = ({
     onApply?.({
       action: "reset",
       workOrder: selectedWO,
+      item: selectedItem,
     });
   };
 
@@ -1365,19 +1374,9 @@ const SearchWOIS = ({
           {tipMessage}
         </div>
 
-        {/* LOADING OVERLAY */}
-        {isBusy && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/60 backdrop-blur-[1px] dark:bg-slate-950/50">
-            <div className="rounded-xl border border-slate-200 bg-white px-5 py-4 text-xs font-semibold text-slate-600 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-              {allocationLoading
-                ? "Loading available inventory..."
-                : woLoading
-                  ? "Loading Work Order references..."
-                  : "Loading Work Order information..."}
-            </div>
-          </div>
-        )}
+
       </div>
+      {isBusy && <LoadingSpinner />}
     </div>
   );
 };

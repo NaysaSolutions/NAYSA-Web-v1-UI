@@ -266,6 +266,10 @@ const showSprocValidationToast = (message) => {
 
 const detailConfigKeyMap = {
     line_no: "lineNo",
+    lineno: "lineNo",
+    lnno: "lineNo",
+    ln_no: "lineNo",
+    ln: "lineNo",
     item_code: "itemCode",
     item_no: "itemCode",
     item_name: "itemName",
@@ -506,6 +510,7 @@ const FGPR = () => {
         state.isViewDocument || ["FINALIZED", "CANCELLED", "CLOSED", "POSTED"].includes(displayStatus);
 
     const hasItemDetails = Array.isArray(state.detailRows) && state.detailRows.length > 0;
+    const hasWOReference = state.isOpenReferenceWO || !!String(state.woNo || "").trim();
 
     const totals = useMemo(() => {
         const detailRows = state.detailRows || [];
@@ -531,7 +536,24 @@ const FGPR = () => {
         };
     }, [state.detailRows, state.detailRowsGL]);
 
-    const detailTableColumns = useMemo(() => state.detailColumns || [], [state.detailColumns]);
+    const detailTableColumns = useMemo(() => {
+        const columns = state.detailColumns || [];
+        const compactWidths = {};
+        let descriptionExtraWidth = 0;
+        for (const [key, minimum] of [["lineNo", 50], ["uomCode", 60]]) {
+            const column = columns.find(column => column.key === key);
+            if (!column) continue;
+            const width = Number(column.width) || 130;
+            compactWidths[key] = Math.max(minimum, width - 20);
+            descriptionExtraWidth += Math.max(0, width - compactWidths[key]);
+        }
+        return columns.map(column => ({
+            ...column,
+            width: column.key === "itemName"
+                ? (Number(column.width) || 130) + descriptionExtraWidth
+                : compactWidths[column.key] ?? column.width,
+        }));
+    }, [state.detailColumns]);
     const summaryTableColumns = useMemo(() => state.summaryColumns || [], [state.summaryColumns]);
 
     const {
@@ -684,7 +706,7 @@ const FGPR = () => {
 
         return {
             id: getValue(row, "id", "ID", "groupId", "GROUP_ID") || `${Date.now()}-${index}`,
-            lineNo: getValue(row, "lineNo", "line_no", "LINE_NO", "ln", "LN") || String(index + 1),
+            lineNo: getValue(row, "lineNo", "line_no", "LINE_NO", "lnNo", "LN_NO", "ln", "LN") || String(index + 1),
             itemCode: getValue(row, "itemCode", "item_code", "ITEM_CODE", "itemNo", "item_no", "ITEM_NO"),
             itemName: getValue(row, "itemName", "item_name", "ITEM_NAME", "itemDesc", "item_desc", "ITEM_DESC"),
             categCode: getValue(row, "categCode", "categ_code", "CATEG_CODE"),
@@ -1197,6 +1219,7 @@ const FGPR = () => {
     };
 
     const updateDetailRow = (index, field, value, extra = {}) => {
+        if (isFormDisabled || (hasWOReference && ["itemCode", "itemName", "uomCode", "categCode", "groupId"].includes(field))) return;
         if (["itemAmount", "amount"].includes(field)) return;
 
         const rows = [...state.detailRows];
@@ -1307,7 +1330,7 @@ const FGPR = () => {
     };
 
     const handleCloseItemLookup = (payload) => {
-        if (!payload) {
+        if (!payload || isFormDisabled || hasWOReference) {
             updateState({ itemLookupOpen: false, selectedRowIndex: null });
             return;
         }
@@ -1820,10 +1843,10 @@ const FGPR = () => {
                 className="w-full global-tran-td-inputclass-ui pr-7"
                 value={value || ""}
                 readOnly={!onChange || isFormDisabled}
-                disabled={isFormDisabled}
+                disabled={isFormDisabled || !onLookup}
                 onChange={(e) => onChange?.(e.target.value)}
             />
-            {!isFormDisabled && (
+            {!isFormDisabled && onLookup && (
                 <FontAwesomeIcon
                     icon={faMagnifyingGlass}
                     className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
@@ -1840,6 +1863,7 @@ const FGPR = () => {
         const style = getDetailCellStyle(key, width);
 
         const openDetailLookup = (source, modalKey) => {
+            if (isFormDisabled || (source === "detailItem" && hasWOReference)) return;
             updateState({
                 selectedRowIndex: index,
                 lookupSource: source,
@@ -1850,9 +1874,9 @@ const FGPR = () => {
 
         const renderers = {
             lineNo: () => <span>{index + 1}</span>,
-            itemCode: () => lookupCell(row.itemCode, () => openDetailLookup("detailItem", "itemLookupOpen")),
-            itemName: () => textInput(row.itemName, (v) => updateDetailRow(index, "itemName", v)),
-            uomCode: () => textInput(row.uomCode, (v) => updateDetailRow(index, "uomCode", v)),
+            itemCode: () => lookupCell(row.itemCode, hasWOReference ? null : () => openDetailLookup("detailItem", "itemLookupOpen")),
+            itemName: () => textInput(row.itemName, (v) => updateDetailRow(index, "itemName", v), { readOnly: hasWOReference }),
+            uomCode: () => textInput(row.uomCode, (v) => updateDetailRow(index, "uomCode", v), { readOnly: hasWOReference }),
             quantity: () => numberInput(row.quantity, (v) => updateDetailRow(index, "quantity", v), 6),
             unitCost: () => numberInput(row.unitCost, (v) => updateDetailRow(index, "unitCost", v), 6),
             itemAmount: () => readOnlyNumberInput(row.itemAmount ?? row.amount, 2),

@@ -445,6 +445,7 @@ export default function WO() {
   }, [isViewDocument]);
 
   const statusText = String(savedWoStatus || "O").toUpperCase();
+  const isWorkOrderOpen = statusText === "O" && String(hd.woStatus || "O").toUpperCase() === "O";
   const isClosed = ["1", "9", "C", "X", "A", "AC", "F", "P", "POSTED", "CLOSED", "CANCELLED"].includes(statusText);
 
   const totals = useMemo(
@@ -787,6 +788,7 @@ export default function WO() {
   };
 
   const updateHd = (field, value) => {
+    if (field === "batchQty" && !isWorkOrderOpen) return;
     const nextHd = { ...hd, [field]: value };
     if (["batchQty", "bomQty", "stdLaborRate", "stdOverheadRate"].includes(field)) {
       setCalculatedState(nextHd, dt1);
@@ -865,7 +867,7 @@ export default function WO() {
 
   const displayStatus = STATUS[savedWoStatus] || "OPEN";
   const statusColor =
-    displayStatus === "CANCELLED" || displayStatus === "CLOSED"
+    displayStatus === "CANCELLED"
       ? "global-tran-stat-text-closed-ui"
       : displayStatus === "OPEN"
         ? "global-tran-stat-text-open-ui"
@@ -1153,15 +1155,21 @@ export default function WO() {
               </div>
 
               <div className="global-tran-textbox-group-div-ui">
-                <FormattedNumberField id="batchQty" label="Batch Qty" value={hd.batchQty} decimals={6} disabled={isFormDisabled} onChange={(val) => updateHd("batchQty", val)} />
+                <FormattedNumberField id="batchQty" label="Batch Qty" value={hd.batchQty} decimals={6} disabled={isFormDisabled || !isWorkOrderOpen} onChange={(val) => updateHd("batchQty", val)} />
                 <FieldRenderer id="woQty" label="Qty to Produce" type="amount" value={decimal6(hd.woQty)} disabled readOnly />
                 <FieldRenderer id="worQty" label="Receipt Qty" type="amount" value={decimal6(hd.worQty)} disabled readOnly />
               </div>
 
               <div className="global-tran-textbox-group-div-ui">
                 <FieldRenderer id="totalMatcost" label="Direct Material Cost" type="amount" value={decimal6(hd.totalMatcost)} disabled readOnly />
-                <FieldRenderer id="stdLabor" label="STD Labor Cost" type="amount" value={decimal6(hd.stdLabor)} disabled readOnly />
-                <FieldRenderer id="stdOverhead" label="STD Overhead Cost" type="amount" value={decimal6(hd.stdOverhead)} disabled readOnly />
+                <div className="grid w-full min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
+                  <FieldRenderer id="stdLaborRate" label="Labor Rate" type="amount" value={decimal6(hd.stdLaborRate)} disabled readOnly />
+                  <FieldRenderer id="stdLabor" label="STD Labor Cost" type="amount" value={decimal6(hd.stdLabor)} disabled readOnly />
+                </div>
+                <div className="grid w-full min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
+                  <FieldRenderer id="stdOverheadRate" label="Overhead Rate" type="amount" value={decimal6(hd.stdOverheadRate)} disabled readOnly />
+                  <FieldRenderer id="stdOverhead" label="STD Overhead Cost" type="amount" value={decimal6(hd.stdOverhead)} disabled readOnly />
+                </div>
               </div>
 
               <div className="global-tran-textbox-group-div-ui">
