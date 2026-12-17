@@ -120,6 +120,12 @@ import {
 import Header from "@/NAYSA Cloud/Components/Header";
 import DateFormatInput from "@/NAYSA Cloud/Global/DateFormatInput.jsx";
 
+// A Regular or multi-PR PO has no single header Department.
+const isBlankPoHeaderDepartment = (poType, rows = []) =>
+  poType === "PO11" || new Set(rows.map(row =>
+    String(row.prId || row.pr_id || row.prNo || row.pr_no || "").trim().toUpperCase()
+  ).filter(Boolean)).size > 1;
+
 const showDiscountError = useSwalErrorAlert;
 
 // Allocate whole cents so the last item receives any rounding difference.
@@ -488,6 +494,11 @@ const PO = () => {
   });
 
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
+  const blankHeaderDepartment = isBlankPoHeaderDepartment(selectedPoType, detailRows);
+  useEffect(() => {
+    if (blankHeaderDepartment && (rcCode || rcName)) updateState({ rcCode: "", rcName: "" });
+  }, [blankHeaderDepartment, rcCode, rcName]);
+
   const isDirectPo = selectedPoType === "PO12";
   const isSupplierSpecific = selectedPoType === "PO13";
   const [supplierItemCodes, setSupplierItemCodes] = useState({});
@@ -1784,8 +1795,8 @@ const PO = () => {
         dateNeeded: normalizedHeaderDelDate,
 
         cutoffCode: data.cutoffCode || "",
-        rcCode: data.rcCode || "",
-        rcName: data.rcName || "",
+        rcCode: isBlankPoHeaderDepartment(data.poType, retrievedDetailRows) ? "" : data.rcCode || "",
+        rcName: isBlankPoHeaderDepartment(data.poType, retrievedDetailRows) ? "" : data.rcName || "",
 
         selectedPoTranType: data.poTranType || "",
         selectedPoType: data.poType || "",
@@ -2565,8 +2576,8 @@ const PO = () => {
         showOpenPRModal: false,
         isLoading: false,
         showSpinner: false,
-        rcCode: firstSummaryRow?.rcCode || rcCode,
-        rcName: firstSummaryRow?.rcName || rcName,
+        rcCode: isBlankPoHeaderDepartment(selectedPoType, updatedRows) ? "" : firstSummaryRow?.rcCode || rcCode,
+        rcName: isBlankPoHeaderDepartment(selectedPoType, updatedRows) ? "" : firstSummaryRow?.rcName || rcName,
         remarks: nextRemarks,
         dateNeeded: nextHeaderDeliveryDate,
         delDate: nextHeaderDeliveryDate,
@@ -2838,19 +2849,35 @@ const PO = () => {
 
     if (vatContext === "summary") {
       const summaryKey = state.selectedSummaryKey || "";
+      const summaryRowIndex = poSummaryRows.findIndex(row => row._summaryKey === summaryKey);
+      if (summaryRowIndex < 0) {
+        updateState({ vatLookupModalOpen: false, selectedRowIndex: null, vatLookupContext: "", selectedSummaryKey: "" });
+        return;
+      }
+
+      let applyToAllRows = false;
+      if (summaryRowIndex === 0 && poSummaryRows.length > 1 &&
+          String(poSummaryRows[0].vatCode || "").trim() !== String(selectedVAT.vatCode || "").trim()) {
+        const result = await useSwalProceedConfirm(
+          "Apply VAT Code changes?",
+          "Do you want to apply the selected VAT Code to all PO Summary items?",
+          "Yes, update all",
+          "No, first item only",
+        );
+        applyToAllRows = Boolean(result?.isConfirmed);
+      }
+
       const updatedRows = [...(detailRowsRef.current || detailRows || [])].map(
         (detailRow) => {
-          if (getPoSummaryGroupKey(detailRow) !== summaryKey) return detailRow;
+          if (!applyToAllRows && getPoSummaryGroupKey(detailRow) !== summaryKey) return detailRow;
 
-          const nextRow = {
+          return recalcDetailRow({
             ...detailRow,
             vatCode: selectedVAT.vatCode || "",
             vatName: selectedVAT.vatName || "",
             acctCode: selectedVAT.acctCode || detailRow.acctCode || "",
             vatRate,
-          };
-
-          return recalcDetailRow(nextRow);
+          });
         },
       );
 
@@ -3477,7 +3504,7 @@ const PO = () => {
         poNo: documentNo || "",
         poId: documentID || "",
         poDate: state.poDate || useGetCurrentDayV2(),
-        rcCode: rcCode || "",
+        rcCode: isBlankPoHeaderDepartment(selectedPoType, rowsForSave) ? "" : rcCode || "",
         vendCode: vendCode || "",
         vendName: vendNameHeader || "",
         whCode: state.WHcode || "",
@@ -5141,18 +5168,15 @@ const PO = () => {
                 {/* Department */}
                 <FieldRenderer
                   id="rcName"
-                  label={
-                    <>
-                      Department <span style={{ color: "red" }}>*</span>
-                    </>
-                  }
+                  label="Department"
+                  required={!blankHeaderDepartment}
                   type="lookup"
-                  value={rcName || ""}
+                  value={blankHeaderDepartment ? "" : rcName || ""}
                   readOnly
-                  disabled={isFormDisabled}
-                  lookupDisabled={isFormDisabled}
+                  disabled={isFormDisabled || blankHeaderDepartment}
+                  lookupDisabled={isFormDisabled || blankHeaderDepartment}
                   onLookup={() =>
-                    !isFormDisabled &&
+                    !isFormDisabled && !blankHeaderDepartment &&
                     updateState({
                       rcLookupModalOpen: true,
                       rcLookupContext: "rc",

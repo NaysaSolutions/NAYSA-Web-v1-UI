@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -6,6 +6,7 @@ import {
   faCheck,
   faCircleXmark,
   faFilter,
+  faEye,
   faMagnifyingGlass,
   faRotateLeft,
   faWandMagicSparkles,
@@ -15,6 +16,7 @@ import {
 
 import { fetchDataJson, postRequest } from "../Configuration/BaseURL.jsx";
 import { LoadingSpinner } from "../Global/utilities.jsx";
+import { useSwalErrorAlert } from "../Global/behavior.jsx";
 
 /**
  * SearchWOIS
@@ -40,6 +42,31 @@ import { LoadingSpinner } from "../Global/utilities.jsx";
  * - inventoryRows
  * - loading
  */
+// Return source indices so sorting/filtering never changes the identity of a pick.
+const filterSortPickingRows = (rows, columns, filters = {}, sort = {}) => {
+  const entries = rows.map((row, index) => ({ row, index })).filter(({ row, index }) =>
+    columns.every((column) => {
+      const query = String(filters[column.key] || "").trim().toLowerCase();
+      if (!query) return true;
+      const raw = column.value(row, index);
+      const text = column.type === "date" && raw ? new Date(raw).toLocaleDateString() : raw;
+      return `${raw ?? ""} ${text ?? ""}`.toLowerCase().includes(query);
+    })
+  );
+  const column = columns.find((entry) => entry.key === sort.key);
+  if (!column || !sort.direction) return entries;
+  return entries.sort((a, b) => {
+    let left = column.value(a.row, a.index), right = column.value(b.row, b.index);
+    const emptyLeft = left === "" || left == null, emptyRight = right === "" || right == null;
+    if (emptyLeft || emptyRight) return emptyLeft === emptyRight ? a.index - b.index : emptyLeft ? 1 : -1;
+    let result;
+    if (column.type === "number") result = Number(String(left).replace(/,/g, "")) - Number(String(right).replace(/,/g, ""));
+    else if (column.type === "date") result = new Date(left).getTime() - new Date(right).getTime();
+    else result = String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: "base" });
+    return (Number.isFinite(result) ? result * (sort.direction === "desc" ? -1 : 1) : 0) || a.index - b.index;
+  });
+};
+
 const SearchWOIS = ({
   isOpen = true,
   onClose,
@@ -59,6 +86,7 @@ const SearchWOIS = ({
   moduleLabel = "FGIS",
   inventoryType = "FG",
   stageOnly = false,
+  useWOPickingDefaults = false,
   documentID = "",
   documentNo = "",
   userCode = "",
@@ -70,15 +98,23 @@ const SearchWOIS = ({
 
   issueItems = [],
   inventoryRows = [],
+  stagedIssueRows = [],
+  stagedWorkOrderNo = "",
   loading = false,
 }) => {
+  const [activeTab, setActiveTab] = useState("summary");
+  const [gridFilters, setGridFilters] = useState({ wo: {}, item: {}, stock: {} });
+  const [gridSorts, setGridSorts] = useState({ wo: {}, item: {}, stock: {} });
   const [search, setSearch] = useState("");
   const [workOrders, setWorkOrders] = useState([]);
   const [woLoading, setWoLoading] = useState(false);
   const [selectedWO, setSelectedWO] = useState(null);
+  const lookupSessionRef = useRef(null);
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedItemIndex, setSelectedItemIndex] = useState(null);
   const [selectedInventoryIndex, setSelectedInventoryIndex] = useState(null);
+  const [pickQtyEdit, setPickQtyEdit] = useState(null);
+  const pickQtyInputsRef = useRef({});
   const [allocationRows, setAllocationRows] = useState([]);
   const [existingAllocations, setExistingAllocations] = useState([]);
   const [allocationLoading, setAllocationLoading] = useState(false);
@@ -355,14 +391,21 @@ const SearchWOIS = ({
   const getLineNo = (issueItem = {}, index = selectedItemIndex) =>
     Number(valueOf(issueItem, "sourceWOLineNo", "sourceLineNo", "lnNo", "lineNo", "LINE_NO") || Number(index ?? 0) + 1);
 
+  const getAllocationLocationDefaults = () => {
+    const defaultWarehouse = useWOPickingDefaults ? valueOf(selectedWO, "pickWhouseCode", "PICK_WHOUSE_CODE") : "";
+    return {
+      whouseCode: defaultWarehouse || whouseCode || "",
+      locCode: defaultWarehouse ? valueOf(selectedWO, "pickLocCode", "PICK_LOC_CODE") || "" : locCode || "",
+    };
+  };
+
   const buildAllocationBasePayload = (issueItem = selectedItem, index = selectedItemIndex) => ({
     docCode: docType || moduleLabel || "FGIS",
     docNo: documentNo || "",
     docId: documentID || "",
     docDate: valueOf(selectedWO, "woDate", "WO_DATE") || null,
     branchCode: branchCode || valueOf(selectedWO, "branchCode", "BRANCH_CODE") || "",
-    whouseCode: whouseCode || "",
-    locCode: locCode || "",
+    ...getAllocationLocationDefaults(),
     groupId: getIssueGroupId(issueItem),
     lineNo: getLineNo(issueItem, index),
     itemCode: getIssueItemCode(issueItem) || "",
@@ -425,22 +468,40 @@ const SearchWOIS = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      lookupSessionRef.current = null;
+      return;
+    }
 
-    setSearch("");
-    setSelectedWO(null);
-    setSelectedItem(null);
-    setSelectedItemIndex(null);
-    setSelectedInventoryIndex(null);
-    setAllocationRows([]);
-    setExistingAllocations([]);
+    const contextKey = JSON.stringify([branchCode, endpoint, requestMethod, docType, documentID, documentNo]);
+    const filterKey = JSON.stringify([whouseCode, locCode]);
+    const previous = lookupSessionRef.current;
+    lookupSessionRef.current = { contextKey, filterKey };
 
-    loadWorkOrders("");
-    // Keep the same trigger behavior as SearchWO.jsx.
+    if (!previous || previous.contextKey !== contextKey) {
+      setActiveTab("summary");
+      setGridFilters({ wo: {}, item: {}, stock: {} });
+      setGridSorts({ wo: {}, item: {}, stock: {} });
+      setSearch("");
+      setSelectedWO(null);
+      setSelectedItem(null);
+      setSelectedItemIndex(null);
+      setSelectedInventoryIndex(null);
+      setPickQtyEdit(null);
+      setAllocationRows([]);
+      setExistingAllocations([]);
+      loadWorkOrders("");
+      return;
+    }
+
+    // Applying a pick updates the parent header warehouse/location. Keep the
+    // selected WO and its remaining items within the same lookup session.
+    if (previous.filterKey !== filterKey && !selectedWO) loadWorkOrders(search);
+    // Selection changes are handled by the explicit WO/item handlers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, branchCode, whouseCode, locCode, endpoint, docType]);
+  }, [isOpen, branchCode, whouseCode, locCode, endpoint, requestMethod, docType, documentID, documentNo]);
 
-  const filteredWorkOrders = useMemo(() => {
+  const searchedWorkOrders = useMemo(() => {
     const keyword = search.trim().toLowerCase();
 
     if (!keyword) return workOrders;
@@ -506,6 +567,66 @@ const SearchWOIS = ({
 
     return rowsWithItemCode.length ? rowsWithItemCode : sourceRows;
   }, [allocationRows, inventoryRows, selectedItem]);
+
+  const woColumns = [
+    { key: "branch", label: "BC", value: r => valueOf(r, "branchCode", "BRANCH_CODE") },
+    { key: "wo", label: "WO No.", value: r => valueOf(r, "woNo", "WO_NO") },
+    { key: "date", label: "WO Date", type: "date", value: r => valueOf(r, "woDate", "WO_DATE") },
+    { key: "bom", label: "BOM Code", value: r => valueOf(r, "bomCode", "BOM_CODE") },
+    { key: "bomDate", label: "BOM Date", type: "date", value: r => valueOf(r, "bomDate", "BOM_DATE") },
+    { key: "item", label: "Item Code", value: r => valueOf(r, "itemCode", "ITEM_CODE") },
+    { key: "description", label: "Item Description", value: r => valueOf(r, "itemName", "ITEM_NAME") },
+    { key: "uom", label: "UOM", value: r => valueOf(r, "uomCode", "UOM_CODE") },
+    { key: "quantity", label: "Quantity", type: "number", value: r => valueOf(r, "quantity", "woQty", "WO_QTY") },
+    { key: "particular", label: "Particular", value: r => valueOf(r, "particular", "PARTICULAR", "remarks", "REMARKS") },
+    { key: "prepared", label: "Prepared By", value: r => valueOf(r, "preparedBy", "PREPARED_BY", "userName", "USER_NAME") },
+    { key: "stamp", label: "Date Stamp", type: "date", value: r => valueOf(r, "dateStamp", "DATE_STAMP") },
+    { key: "time", label: "Time Stamp", value: r => valueOf(r, "timeStamp", "TIME_STAMP") },
+  ];
+  const itemColumns = [
+    { key: "type", label: "Type", value: r => valueOf(r, "invType", "INV_TYPE", "type", "TYPE") },
+    { key: "code", label: "Item Code", value: getIssueItemCode },
+    { key: "description", label: "Item Description", value: getIssueItemName },
+    { key: "uom", label: "UOM", value: r => valueOf(r, "uomCode", "UOM_CODE") },
+    { key: "pc", label: "PC Code", value: r => valueOf(r, "pcCode", "PC_CODE") },
+    { key: "pcName", label: "PC Desc", value: r => valueOf(r, "pcDesc", "PC_DESC", "pcName", "PC_NAME") },
+  ];
+  const stockColumns = [
+    { key: "line", label: "LN", type: "number", value: (r, i) => valueOf(r, "lnNo", "lineNo", "LINE_NO") || i + 1 },
+    { key: "warehouse", label: "WH Code", value: r => valueOf(r, "whCode", "WH_CODE", "whouseCode") },
+    { key: "location", label: "Loc Code", value: r => valueOf(r, "locCode", "LOC_CODE") },
+    { key: "lot", label: "Lot No.", value: r => valueOf(r, "lotNo", "LOT_NO") },
+    { key: "control", label: "Control No.", value: r => valueOf(r, "controlNo", "CONTROL_NO") },
+    { key: "bbDate", label: "BB Date", type: "date", value: r => valueOf(r, "bbDate", "BB_DATE") },
+    { key: "quality", label: "QC Status", value: r => valueOf(r, "qcStatus", "QC_STATUS", "qstatCode") },
+    { key: "onHand", label: "Qty on Hand", type: "number", value: getQtyHand },
+    { key: "allocated", label: "Qty Allocated", type: "number", value: getQtyAllocated },
+    { key: "available", label: "Qty Available", type: "number", value: getQtyAvailable },
+    { key: "picked", label: "Qty Picked", type: "number", value: r => valueOf(r, "pickQty", "qtyPicked", "QTY_PICKED") },
+    { key: "balance", label: "Balance", type: "number", value: r => valueOf(r, "balance", "BALANCE") },
+  ];
+  const filteredWorkOrders = filterSortPickingRows(searchedWorkOrders, woColumns, gridFilters.wo, gridSorts.wo).map(entry => entry.row);
+  const visibleIssueItems = filterSortPickingRows(issueItems, itemColumns, gridFilters.item, gridSorts.item);
+  const visibleInventoryRows = filterSortPickingRows(displayedInventoryRows, stockColumns, gridFilters.stock, gridSorts.stock);
+
+  const renderGridHead = (grid, columns, action = false) => (
+    <thead className="sticky top-0 z-10 bg-slate-100 text-left text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+      <tr>
+        {action && <th rowSpan={2} className="border-b border-r border-slate-200 px-3 py-2 dark:border-slate-700">Action</th>}
+        {columns.map(column => {
+          const direction = gridSorts[grid].key === column.key ? gridSorts[grid].direction : null;
+          return <th key={column.key} aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"} className="border-b border-r border-slate-200 dark:border-slate-700">
+            <button type="button" className="flex w-full items-center justify-between gap-2 whitespace-nowrap px-3 py-2.5 text-left" onClick={() => setGridSorts(prev => ({ ...prev, [grid]: direction === "desc" ? {} : { key: column.key, direction: direction === "asc" ? "desc" : "asc" } }))}>
+              {column.label}<span aria-hidden="true" className="text-[10px] text-slate-400">{direction === "asc" ? "▲" : direction === "desc" ? "▼" : "↕"}</span>
+            </button>
+          </th>;
+        })}
+      </tr>
+      <tr>{columns.map(column => <th key={column.key} className="border-b border-r border-slate-200 p-1 dark:border-slate-700">
+        <input aria-label={`Filter ${grid} ${column.label}`} placeholder="Filter..." value={gridFilters[grid][column.key] || ""} onChange={e => setGridFilters(prev => ({ ...prev, [grid]: { ...prev[grid], [column.key]: e.target.value } }))} className="h-7 w-full min-w-[64px] rounded-md border border-slate-200 bg-white px-2 text-[11px] font-normal outline-none focus:border-blue-500 dark:border-slate-600 dark:bg-slate-900" />
+      </th>)}</tr>
+    </thead>
+  );
 
   const selectedInventory = useMemo(() => {
     if (selectedInventoryIndex === null) return null;
@@ -681,17 +802,28 @@ const SearchWOIS = ({
     setSelectedItem(null);
     setSelectedItemIndex(null);
     setSelectedInventoryIndex(null);
+      setPickQtyEdit(null);
     setAllocationRows([]);
     setExistingAllocations([]);
 
+    setGridFilters(prev => ({ ...prev, item: {}, stock: {} }));
     // Parent can use this to load WO_DT1 / availability details.
     onSelectWorkOrder?.(row);
   };
 
+  const handleStartPicking = (row) => {
+    if (!row || isBusy) return;
+    if (row !== selectedWO) handleWorkOrderSelect(row);
+    setActiveTab("picking");
+  };
+
   const handleIssueItemSelect = async (row, index) => {
+    if (isBusy) return;
+    setGridFilters(prev => ({ ...prev, stock: {} }));
     setSelectedItem(row);
     setSelectedItemIndex(index);
     setSelectedInventoryIndex(null);
+      setPickQtyEdit(null);
     setAllocationRows([]);
     setExistingAllocations([]);
     onSelectIssueItem?.(row, index);
@@ -771,8 +903,85 @@ const SearchWOIS = ({
       setSelectedItem(null);
       setSelectedItemIndex(null);
       setSelectedInventoryIndex(null);
+      setPickQtyEdit(null);
       setAllocationRows([]);
       setExistingAllocations([]);
+    }
+  };
+
+  const handleAutoPickAll = async () => {
+    if (!selectedWO || isBusy || !issueItems.length) return;
+    setAllocationLoading(true);
+    try {
+      const reserved = new Map();
+      const allocationKey = (item, row) => {
+        const { fifoProp, wacProp } = getStockIdKeys(item);
+        return `${getIssueInventoryType(item)}:${valueOf(row, fifoProp) || valueOf(row, wacProp) || JSON.stringify([getIssueItemCode(item), row.whouseCode, row.locCode, row.lotNo, row.qcStatus, row.bbDate])}`;
+      };
+      // Unsaved picks are not reserved by the server yet. Keep them out of this batch's stock.
+      if (!documentID && stagedWorkOrderNo === valueOf(selectedWO, "woNo", "WO_NO")) {
+        const repickedLines = new Set(issueItems.map((item, index) => getLineNo(item, index)));
+        stagedIssueRows.forEach(row => {
+          if (repickedLines.has(Number(row.sourceWOLineNo))) return;
+          (row.pickingAllocations || []).forEach(allocation => {
+            const key = allocationKey(row, allocation);
+            reserved.set(key, (reserved.get(key) || 0) + num(valueOf(allocation, "pickQty", "qtyPicked")));
+          });
+        });
+      }
+      const picks = [], shortages = [];
+      for (const [index, item] of issueItems.entries()) {
+        if (!isSupportedIssueItem(item)) continue;
+        const requested = getRequestedQty(item);
+        if (requested <= 0) continue;
+        const endpoint = getAllocationEndpoint(item);
+        const response = await postRequest(endpoint, {
+          mode: "GetOpenStock",
+          params: JSON.stringify({ json_data: buildAllocationBasePayload(item, index) }),
+        });
+        const result = parseSprocResult(response);
+        const stock = (Array.isArray(result.stockRows) ? result.stockRows : []).map((row, i) => normalizeAllocationRow(row, i, item));
+        const stockKey = row => allocationKey(item, row);
+        let remaining = requested;
+        const inventory = stock.map(row => {
+          const available = Math.max(num(getQtyAvailable(row)) - (reserved.get(stockKey(row)) || 0), 0);
+          const pickQty = Math.min(available, remaining);
+          remaining = Math.max(Number((remaining - pickQty).toFixed(6)), 0);
+          return { ...row, remainingAvailable: available, qtyAvailable: available, pickQty, qtyPicked: pickQty, balance: Math.max(available - pickQty, 0) };
+        });
+        if (remaining > 0.000001) {
+          shortages.push(`${getIssueItemCode(item)} — required ${qty(requested)}, available ${qty(requested - remaining)}`);
+          continue;
+        }
+        const allocations = inventory.filter(row => row.pickQty > 0);
+        allocations.forEach(row => reserved.set(stockKey(row), (reserved.get(stockKey(row)) || 0) + row.pickQty));
+        picks.push({ selectedItemIndex: index, inventory, allocations,
+          item: { ...item, qtyPicked: requested, quantityPicked: requested, pickingAllocations: allocations } });
+      }
+      if (picks.length) {
+        // Apply once so asynchronously built detail rows cannot overwrite earlier items.
+        const applied = await onApply?.({ action: "auto-pick-all", workOrder: selectedWO, picks, issueItems, stagedOnly: true });
+        if (applied === false) return;
+        setSelectedItem(null);
+        setSelectedItemIndex(null);
+        setSelectedInventoryIndex(null);
+        setPickQtyEdit(null);
+        setAllocationRows([]);
+        setExistingAllocations([]);
+      }
+      if (shortages.length) {
+        setAllocationLoading(false);
+        await useSwalErrorAlert(
+          "Items with insufficient stock",
+          `${picks.length} item(s) applied. These items remain in the list:\n${shortages.join("\n")}`
+            .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+        );
+      }
+    } catch (error) {
+      console.error("WO Auto Pick All failed:", error);
+      Swal.fire({ icon: "error", title: "Auto Pick All Failed", text: error?.response?.data?.message || error?.message || "Unable to load available stock. No items were applied." });
+    } finally {
+      setAllocationLoading(false);
     }
   };
 
@@ -807,6 +1016,7 @@ const SearchWOIS = ({
     setSelectedItem(null);
     setSelectedItemIndex(null);
     setSelectedInventoryIndex(null);
+      setPickQtyEdit(null);
     setAllocationRows([]);
     setExistingAllocations([]);
 
@@ -823,7 +1033,7 @@ const SearchWOIS = ({
       const sourceRows = prevRows.length ? prevRows : displayedInventoryRows;
       return sourceRows.map((row, index) => {
         if (index !== rowIndex) return row;
-        const cappedQty = Math.min(nextQty, num(getQtyAvailable(row)));
+        const cappedQty = Math.min(nextQty, Math.max(num(getQtyAvailable(row)), 0));
         return {
           ...row,
           pickQty: cappedQty,
@@ -834,40 +1044,45 @@ const SearchWOIS = ({
     });
   };
 
+  const commitPickQty = (index, input) => {
+    const row = displayedInventoryRows[index];
+    const capped = Math.min(Math.max(num(input.value), 0), Math.max(num(getQtyAvailable(row)), 0));
+    handlePickQtyChange(index, capped);
+    input.value = qty(capped);
+    setPickQtyEdit(current => current?.index === index ? null : current);
+  };
+
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-5">
       <div className="relative flex h-[95vh] w-[98vw] max-w-none flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-        {/* HEADER */}
-        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-gradient-to-r from-slate-50 to-white px-5 py-4 dark:border-slate-700 dark:from-slate-900 dark:to-slate-900">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-              <FontAwesomeIcon icon={faBoxesStacked} />
-            </div>
-
+        {/* Title, centered COA-style tabs, and close action */}
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-slate-200 bg-gradient-to-r from-slate-50 to-white px-5 py-3 dark:border-slate-700 dark:from-slate-900 dark:to-slate-900 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="order-1 flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm"><FontAwesomeIcon icon={faBoxesStacked} /></div>
             <div className="min-w-0">
-              <h2 className="truncate text-base font-bold text-slate-800 dark:text-slate-100">
-                {title}
-              </h2>
-              <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                {subtitle}
-              </p>
+              <h2 className="truncate text-base font-bold text-slate-800 dark:text-slate-100">{title}</h2>
+              <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500 dark:text-slate-400" title={subtitle}>{subtitle}</p>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-            title="Close"
-          >
-            <FontAwesomeIcon icon={faXmark} />
-          </button>
+          <div className="order-3 col-span-2 flex min-w-0 justify-center lg:order-2 lg:col-span-1">
+            <div role="tablist" aria-label="Work Order picking steps" className="flex max-w-full flex-nowrap overflow-x-auto no-scrollbar border-b border-blue-300 dark:border-gray-700">
+              {[{ key: "summary", label: "WO Summary", icon: faWarehouse }, { key: "picking", label: "Picking Process", icon: faBoxesStacked }].map(tab => (
+                <button key={tab.key} id={`wo-${tab.key}-tab`} role="tab" type="button" aria-selected={activeTab === tab.key} aria-controls={`wo-${tab.key}-panel`} disabled={isBusy || (tab.key === "picking" && !selectedWO)} onClick={() => setActiveTab(tab.key)} className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border-b-2 px-3 py-1 text-[10px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 sm:px-4 sm:py-2 sm:text-[13px] ${activeTab === tab.key ? "border-blue-700 text-blue-700 bg-blue-50/50" : "border-transparent text-gray-500 hover:text-blue-500"}`}>
+                  <FontAwesomeIcon icon={tab.icon} />{tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="order-2 flex min-w-0 items-center justify-end gap-3 lg:order-3">
+            {selectedWO && <span className="truncate text-xs font-semibold text-blue-700 dark:text-blue-300">WO: {valueOf(selectedWO, "woNo", "WO_NO")}</span>}
+            <button type="button" onClick={handleClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700" title="Close"><FontAwesomeIcon icon={faXmark} /></button>
+          </div>
         </div>
 
         {/* SEARCH / SUMMARY BAR */}
-        <div className="shrink-0 border-b border-slate-200 bg-white px-5 py-3 dark:border-slate-700 dark:bg-slate-900">
+        <div className={activeTab === "summary" ? "shrink-0 border-b border-slate-200 bg-white px-5 py-3 dark:border-slate-700 dark:bg-slate-900" : "hidden"}>
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="relative w-full xl:max-w-2xl">
               <FontAwesomeIcon
@@ -928,37 +1143,12 @@ const SearchWOIS = ({
         </div>
 
         {/* MAIN CONTENT */}
-        <div className="grid min-h-0 flex-1 grid-rows-[40%_60%] overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {/* TOP: WO LIST */}
-          <section className="min-h-0 overflow-hidden border-b border-slate-200 dark:border-slate-700">
+          <section id="wo-summary-panel" role="tabpanel" aria-labelledby="wo-summary-tab" className={activeTab === "summary" ? "min-h-0 flex-1 overflow-hidden" : "hidden"}>
             <div className="h-full overflow-auto">
               <table className="min-w-[1200px] w-full border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10 bg-slate-100/95 text-left text-[10px] font-bold uppercase tracking-wide text-slate-500 backdrop-blur dark:bg-slate-800/95 dark:text-slate-300">
-                  <tr>
-                    {[
-                      "BC",
-                      "WO No.",
-                      "WO Date",
-                      "BOM Code",
-                      "BOM Date",
-                      "Item Code",
-                      "Item Description",
-                      "UOM",
-                      "Quantity",
-                      "Particular",
-                      "Prepared By",
-                      "Date Stamp",
-                      "Time Stamp",
-                    ].map((header) => (
-                      <th
-                        key={header}
-                        className="whitespace-nowrap border-b border-r border-slate-200 px-3 py-2.5 dark:border-slate-700"
-                      >
-                        {header}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
+                {renderGridHead("wo", woColumns, true)}
 
                 <tbody className="lookup-row-separators">
                   {filteredWorkOrders.map((row, index) => {
@@ -976,41 +1166,49 @@ const SearchWOIS = ({
                           "woNo",
                           "WO_NO"
                         )}-${index}`}
-                        onClick={() => handleWorkOrderSelect(row)}
+                        onClick={() => !isBusy && handleWorkOrderSelect(row)}
+                        onDoubleClick={() => handleStartPicking(row)}
                         className={`cursor-pointer border-b border-slate-100 transition dark:border-slate-800 ${
                           selected
                             ? "bg-blue-50 text-blue-900 dark:bg-blue-950/30 dark:text-blue-100"
                             : "hover:bg-slate-50 dark:hover:bg-slate-800/70"
                         }`}
                       >
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
+                          <div className="flex h-6 items-center justify-center">
+                            <button type="button" aria-label={`Pick WO ${valueOf(row, "woNo", "WO_NO")}`} title="Open picking process" disabled={isBusy} onClick={event => { event.stopPropagation(); handleStartPicking(row); }} className="px-2 py-0 bg-blue-500 text-white rounded hover:bg-blue-600 transition leading-none disabled:cursor-not-allowed disabled:opacity-50">
+                              <FontAwesomeIcon icon={faEye} className="w-2.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {valueOf(row, "branchCode", "BRANCH_CODE")}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 font-bold text-blue-700 dark:border-slate-800 dark:text-blue-300">
+                        <td className="border-r border-slate-100 px-3 py-1.5 font-normal text-blue-700 dark:border-slate-800 dark:text-blue-300">
                           {valueOf(row, "woNo", "WO_NO")}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {formatDate(valueOf(row, "woDate", "WO_DATE"))}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {valueOf(row, "bomCode", "BOM_CODE")}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {formatDate(valueOf(row, "bomDate", "BOM_DATE"))}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {valueOf(row, "itemCode", "ITEM_CODE")}
                         </td>
-                        <td className="max-w-[280px] truncate border-r border-slate-100 px-3 py-2 font-medium dark:border-slate-800">
+                        <td className="max-w-[280px] truncate border-r border-slate-100 px-3 py-1.5 font-normal dark:border-slate-800">
                           {valueOf(row, "itemName", "ITEM_NAME")}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {valueOf(row, "uomCode", "UOM_CODE")}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 text-right font-semibold dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 text-right font-normal dark:border-slate-800">
                           {qty(valueOf(row, "quantity", "woQty", "WO_QTY"))}
                         </td>
-                        <td className="max-w-[250px] truncate border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="max-w-[250px] truncate border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {valueOf(
                             row,
                             "particular",
@@ -1019,7 +1217,7 @@ const SearchWOIS = ({
                             "REMARKS"
                           )}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {valueOf(
                             row,
                             "preparedBy",
@@ -1028,12 +1226,12 @@ const SearchWOIS = ({
                             "USER_NAME"
                           )}
                         </td>
-                        <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                        <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                           {formatDate(
                             valueOf(row, "dateStamp", "DATE_STAMP")
                           )}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-1.5">
                           {valueOf(row, "timeStamp", "TIME_STAMP")}
                         </td>
                       </tr>
@@ -1043,7 +1241,7 @@ const SearchWOIS = ({
                   {!woLoading && filteredWorkOrders.length === 0 && (
                     <tr>
                       <td
-                        colSpan={13}
+                        colSpan={14}
                         className="px-6 py-12 text-center text-xs text-slate-400"
                       >
                         {noRecordMessage}
@@ -1056,51 +1254,35 @@ const SearchWOIS = ({
           </section>
 
           {/* BOTTOM */}
-          <section className="grid min-h-0 grid-cols-1 overflow-hidden lg:grid-cols-[37%_63%]">
+          <section id="wo-picking-panel" role="tabpanel" aria-labelledby="wo-picking-tab" className={activeTab === "picking" ? "grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-3 overflow-auto bg-slate-50/70 p-2 dark:bg-slate-950/40 lg:grid-cols-[minmax(0,34fr)_minmax(0,66fr)] lg:grid-rows-1" : "hidden"}>
             {/* LEFT: ISSUE SLIP ITEMS */}
-            <div className="flex min-h-0 flex-col border-r border-slate-200 dark:border-slate-700">
-              <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-700 dark:bg-slate-800/70">
-                <div>
-                  <h3 className="text-xs font-bold text-slate-700 dark:text-slate-200">
+            <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_3px_10px_rgba(15,23,42,0.10)] dark:border-slate-700 dark:bg-slate-900 dark:shadow-[0_3px_10px_rgba(0,0,0,0.25)]">
+              <div className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-blue-50 px-4 py-1 dark:border-slate-700 dark:bg-slate-800/70">
+                <div className="min-w-0">
+                  <h3 className="truncate text-xs font-bold text-slate-700 dark:text-slate-200" title="Issue Slip Item Details">
                     Issue Slip Item Details
                   </h3>
                   <p className="mt-0.5 text-[10px] text-slate-400">
-                    Required materials for the selected Work Order
+                    {visibleIssueItems.length} / {issueItems.length} items
                   </p>
                 </div>
-
-                <span className="rounded-lg bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
-                  {issueItems.length} item{issueItems.length === 1 ? "" : "s"}
-                </span>
+                <ActionButton
+                  icon={faWandMagicSparkles}
+                  label="Auto Pick & Apply — All"
+                  onClick={handleAutoPickAll}
+                  disabled={!selectedWO || !issueItems.length || isBusy}
+                />
               </div>
 
               <div className="min-h-0 flex-1 overflow-auto">
                 <table className="min-w-[620px] w-full border-collapse text-[11px]">
-                  <thead className="sticky top-0 z-10 bg-white text-[10px] font-bold uppercase text-slate-500 dark:bg-slate-900 dark:text-slate-300">
-                    <tr>
-                      {[
-                        "Type",
-                        "Item Code",
-                        "Item Description",
-                        "UOM",
-                        "PC Code",
-                        "PC Desc",
-                      ].map((header) => (
-                        <th
-                          key={header}
-                          className="border-b border-r border-slate-200 px-3 py-2 text-left dark:border-slate-700"
-                        >
-                          {header}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
+                  {renderGridHead("item", itemColumns)}
 
                   <tbody className="lookup-row-separators">
-                    {issueItems.map((row, index) => {
+                    {visibleIssueItems.map(({ row, index }) => {
                       const selected =
                         selectedItem &&
-                        getIssueItemCode(selectedItem) === getIssueItemCode(row);
+                        selectedItemIndex === index;
 
                       return (
                         <tr
@@ -1112,35 +1294,35 @@ const SearchWOIS = ({
                               : "hover:bg-slate-50 dark:hover:bg-slate-800/70"
                           }`}
                         >
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "invType", "INV_TYPE", "type", "TYPE")}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 font-semibold text-blue-700 dark:border-slate-800 dark:text-blue-300">
+                          <td className="border-r border-slate-100 px-3 py-1.5 font-normal text-blue-700 dark:border-slate-800 dark:text-blue-300">
                             {getIssueItemCode(row)}
                           </td>
-                          <td className="max-w-[260px] truncate border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="max-w-[260px] truncate border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {getIssueItemName(row)}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "uomCode", "UOM_CODE")}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "pcCode", "PC_CODE")}
                           </td>
-                          <td className="px-3 py-2">
+                          <td className="px-3 py-1.5">
                             {valueOf(row, "pcDesc", "PC_DESC", "pcName", "PC_NAME")}
                           </td>
                         </tr>
                       );
                     })}
 
-                    {issueItems.length === 0 && (
+                    {visibleIssueItems.length === 0 && (
                       <tr>
                         <td
                           colSpan={6}
                           className="px-5 py-10 text-center text-xs text-slate-400"
                         >
-                          Select a Work Order to load issue slip items.
+                          {selectedWO ? "No items match the column filters." : "Select a Work Order to load issue slip items."}
                         </td>
                       </tr>
                     )}
@@ -1150,95 +1332,36 @@ const SearchWOIS = ({
             </div>
 
             {/* RIGHT: PICKING */}
-            <div className="grid min-h-0 grid-rows-[118px_minmax(0,1fr)_84px] overflow-hidden">
-              {/* VB.NET-LIKE COMPACT SELECTED ITEM DETAILS */}
-              <div className="border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900">
-                <div className="grid h-full grid-cols-[105px_minmax(180px,1fr)_95px_minmax(160px,1fr)_95px_120px] grid-rows-2 items-center gap-x-2 gap-y-2">
-                  <CompactLabel text="Item Code" />
-                  <CompactValue value={getIssueItemCode(selectedItem) || ""} />
-
-                  <CompactLabel text="PC Code" />
-                  <CompactValue value={valueOf(selectedItem, "pcCode", "PC_CODE") || ""} />
-
-                  <CompactLabel text="Required Qty" />
-                  <CompactValue
-                    value={
-                      selectedItem
-                        ? qty(
-                            valueOf(
-                              selectedItem,
-                              "requiredQty",
-                              "REQUIRED_QTY",
-                              "qtyNeeded",
-                              "QTY_NEEDED"
-                            )
-                          )
-                        : ""
-                    }
-                    align="right"
-                  />
-
-                  <CompactLabel text="Item Description" />
-                  <CompactValue
-                    value={getIssueItemName(selectedItem) || ""}
-                  />
-
-                  <CompactLabel text="PC Description" />
-                  <CompactValue
-                    value={
-                      valueOf(
-                        selectedItem,
-                        "pcDesc",
-                        "PC_DESC",
-                        "pcName",
-                        "PC_NAME"
-                      ) || ""
-                    }
-                  />
-
-                  <CompactLabel text="Qty on Hand" />
-                  <CompactValue
-                    value={
-                      selectedItem
-                        ? qty(selectedItemQtyHand)
-                        : ""
-                    }
-                    align="right"
-                  />
+            <div className="grid min-h-0 min-w-0 grid-rows-[52px_minmax(0,1fr)_auto] overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+              {/* Compact selected item header, aligned with the item-list header */}
+              <div className="border-b border-slate-200 bg-white px-3 py-1 dark:border-slate-700 dark:bg-slate-900">
+                <div className="grid h-full grid-cols-[110px_minmax(0,1fr)_100px_120px] items-center gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <CompactLabel text="Item Code" />
+                    <CompactValue value={getIssueItemCode(selectedItem) || ""} />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <CompactLabel text="Item Description" />
+                    <CompactValue value={getIssueItemName(selectedItem) || ""} />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <CompactLabel text="Required Qty" />
+                    <CompactValue value={selectedItem ? qty(valueOf(selectedItem, "requiredQty", "REQUIRED_QTY", "qtyNeeded", "QTY_NEEDED")) : ""} align="right" />
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <CompactLabel text="Qty on Hand" />
+                    <CompactValue value={selectedItem ? qty(selectedItemQtyHand) : ""} align="right" />
+                  </div>
                 </div>
               </div>
 
               {/* INVENTORY / PICKING GRID */}
               <div className="min-h-0 overflow-auto">
                 <table className="min-w-[1180px] w-full border-collapse text-[11px]">
-                  <thead className="sticky top-0 z-10 bg-slate-100 text-[10px] font-bold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-                    <tr>
-                      {[
-                        "LN",
-                        "WH Code",
-                        "Loc Code",
-                        "Lot No.",
-                        "Control No.",
-                        "BB Date",
-                        "QC Status",
-                        "Qty on Hand",
-                        "Qty Allocated",
-                        "Qty Available",
-                        "Qty Picked",
-                        "Balance",
-                      ].map((header) => (
-                        <th
-                          key={header}
-                          className="whitespace-nowrap border-b border-r border-slate-200 px-3 py-2 text-left dark:border-slate-700"
-                        >
-                          {header}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
+                  {renderGridHead("stock", stockColumns)}
 
                   <tbody className="lookup-row-separators">
-                    {displayedInventoryRows.map((row, index) => {
+                    {visibleInventoryRows.map(({ row, index }) => {
                       const selected = selectedInventoryIndex === index;
 
                       return (
@@ -1255,25 +1378,25 @@ const SearchWOIS = ({
                               : "hover:bg-slate-50 dark:hover:bg-slate-800/70"
                           }`}
                         >
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "lnNo", "lineNo", "LINE_NO") || index + 1}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 font-semibold dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 font-normal dark:border-slate-800">
                             {valueOf(row, "whCode", "WH_CODE", "whouseCode")}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "locCode", "LOC_CODE")}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "lotNo", "LOT_NO")}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "controlNo", "CONTROL_NO")}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {formatDate(valueOf(row, "bbDate", "BB_DATE"))}
                           </td>
-                          <td className="border-r border-slate-100 px-3 py-2 dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-3 py-1.5 dark:border-slate-800">
                             {valueOf(row, "qcStatus", "QC_STATUS", "qstatCode")}
                           </td>
                           <NumberCell value={getQtyHand(row)} qty={qty} />
@@ -1285,15 +1408,40 @@ const SearchWOIS = ({
                             value={getQtyAvailable(row)}
                             qty={qty}
                           />
-                          <td className="border-r border-slate-100 px-2 py-1.5 text-right dark:border-slate-800">
+                          <td className="border-r border-slate-100 px-2 py-1 text-right dark:border-slate-800">
                             <input
-                              type="number"
-                              min="0"
-                              step="0.000001"
-                              value={valueOf(row, "pickQty", "qtyPicked", "QTY_PICKED") || 0}
-                              onChange={(event) => handlePickQtyChange(index, event.target.value)}
-                              onClick={(event) => event.stopPropagation()}
-                              className="h-7 w-28 rounded-md border border-blue-200 bg-white px-2 text-right text-[11px] font-bold text-blue-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300"
+                              ref={input => { pickQtyInputsRef.current[index] = input; }}
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`Qty Picked row ${index + 1}`}
+                              value={pickQtyEdit?.index === index ? pickQtyEdit.text : qty(valueOf(row, "pickQty", "qtyPicked", "QTY_PICKED"))}
+                              onFocus={event => {
+                                const input = event.currentTarget;
+                                const text = String(num(valueOf(row, "pickQty", "qtyPicked", "QTY_PICKED")));
+                                setSelectedInventoryIndex(index);
+                                setPickQtyEdit({ index, text });
+                                input.value = text;
+                                input.select();
+                              }}
+                              onChange={event => {
+                                const text = event.target.value;
+                                if (!/^\d*(?:\.\d{0,6})?$/.test(text)) return;
+                                setPickQtyEdit({ index, text });
+                                handlePickQtyChange(index, text);
+                              }}
+                              onBlur={event => commitPickQty(index, event.currentTarget)}
+                              onKeyDown={event => {
+                                if (event.key !== "Enter") return;
+                                event.preventDefault();
+                                commitPickQty(index, event.currentTarget);
+                                const position = visibleInventoryRows.findIndex(entry => entry.index === index);
+                                const next = visibleInventoryRows[position + 1];
+                                if (next) pickQtyInputsRef.current[next.index]?.focus();
+                                else event.currentTarget.blur();
+                              }}
+                              onClick={event => event.stopPropagation()}
+                              className="h-5 w-full min-w-[84px] border-0 bg-transparent px-1 text-right text-[11px] font-normal text-slate-700 outline-none shadow-none focus:ring-0 dark:text-slate-200"
+                              style={{ border: 0, boxShadow: "none", outline: "none", background: "transparent" }}
                             />
                           </td>
                           <NumberCell
@@ -1304,14 +1452,14 @@ const SearchWOIS = ({
                       );
                     })}
 
-                    {displayedInventoryRows.length === 0 && (
+                    {visibleInventoryRows.length === 0 && (
                       <tr>
                         <td
                           colSpan={12}
                           className="px-5 py-8 text-center text-xs text-slate-400"
                         >
                           {selectedItem
-                            ? "No available inventory found for the selected issue item."
+                            ? displayedInventoryRows.length ? "No locations match the column filters." : "No available inventory found for the selected issue item."
                             : "Select an issue item to view available inventory."}
                         </td>
                       </tr>
@@ -1322,42 +1470,39 @@ const SearchWOIS = ({
 
               {/* VB.NET-LIKE FIXED ACTION BAR */}
               <div className="border-t border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/50">
-                <div className="flex h-full items-center justify-between gap-3">
-                  <div className="flex shrink-0 items-center gap-2">
-                    <ActionButton
-                      icon={faWarehouse}
-                      label="Load"
-                      onClick={handleLoadAll}
-                      disabled={!selectedWO}
-                      variant="secondary"
-                    />
-
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <ActionButton
+                        icon={faWarehouse}
+                        label="Load"
+                        compact
+                        onClick={handleLoadAll}
+                        disabled={!selectedWO}
+                      />
+                      <ActionButton
+                        icon={faRotateLeft}
+                        label="Reset"
+                        compact
+                        onClick={handleReset}
+                        disabled={!selectedWO || allocationLoading}
+                      />
+                    </div>
                     <ActionButton
                       icon={faBoxesStacked}
-                      label="Manual Pick and Apply"
+                      label="Manual Pick & Apply"
                       onClick={handleManualPick}
                       disabled={!selectedWO || !selectedItem || allocationLoading}
-                      variant="secondary"
                     />
-
                     <ActionButton
                       icon={faWandMagicSparkles}
-                      label="Auto Pick and Apply"
+                      label="Auto Pick & Apply — Item"
                       onClick={handleAutoPick}
                       disabled={!selectedWO || !selectedItem || allocationLoading}
-                      variant="primary"
-                    />
-
-                    <ActionButton
-                      icon={faRotateLeft}
-                      label="Reset WO Detail"
-                      onClick={handleReset}
-                      disabled={!selectedWO || allocationLoading}
-                      variant="danger"
                     />
                   </div>
 
-                  <div className="grid min-w-[520px] grid-cols-5 gap-2">
+                  <div className="grid w-full grid-cols-5 gap-2">
                     <TotalBox label="Qty on Hand" value={qty(totals.qtyHand)} />
                     <TotalBox label="Qty Allocated" value={qty(totals.qtyAllocated)} />
                     <TotalBox label="Qty Available" value={qty(totals.qtyAvailable)} />
@@ -1408,7 +1553,7 @@ const CompactLabel = ({ text }) => (
 
 const CompactValue = ({ value, align = "left" }) => (
   <div
-    className={`h-8 min-w-0 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 ${
+    className={`h-6 min-w-0 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 ${
       align === "right" ? "text-right" : "text-left"
     }`}
     title={String(value ?? "")}
@@ -1419,10 +1564,10 @@ const CompactValue = ({ value, align = "left" }) => (
 
 const NumberCell = ({ value, qty, emphasize = false }) => (
   <td
-    className={`border-r border-slate-100 px-3 py-2 text-right dark:border-slate-800 ${
+    className={`border-r border-slate-100 px-3 py-1.5 text-right dark:border-slate-800 ${
       emphasize
         ? "font-bold text-blue-700 dark:text-blue-300"
-        : "font-medium text-slate-700 dark:text-slate-200"
+        : "font-normal text-slate-700 dark:text-slate-200"
     }`}
   >
     {qty(value)}
@@ -1431,7 +1576,7 @@ const NumberCell = ({ value, qty, emphasize = false }) => (
 
 const TotalBox = ({ label, value, strong = false }) => (
   <div
-    className={`min-w-[96px] rounded-lg border px-2 py-1.5 text-right ${
+    className={`min-w-0 rounded-lg border px-2 py-1.5 text-right ${
       strong
         ? "border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30"
         : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
@@ -1452,33 +1597,17 @@ const TotalBox = ({ label, value, strong = false }) => (
   </div>
 );
 
-const ActionButton = ({
-  icon,
-  label,
-  onClick,
-  disabled,
-  variant = "secondary",
-}) => {
-  const styles = {
-    primary:
-      "border-blue-600 bg-blue-600 text-white hover:bg-blue-700 disabled:border-blue-300 disabled:bg-blue-300",
-    secondary:
-      "border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800",
-    danger:
-      "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300",
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[10px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]}`}
-    >
-      <FontAwesomeIcon icon={icon} className="text-[11px]" />
-      <span>{label}</span>
-    </button>
-  );
-};
+const ActionButton = ({ icon, label, onClick, disabled, compact = false }) => (
+  <button
+    type="button"
+    title={label}
+    onClick={onClick}
+    disabled={disabled}
+    className={`inline-flex h-8 max-w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[10px] font-medium text-white transition-colors ${compact ? "w-[82px]" : "w-[163px]"} ${disabled ? "bg-blue-600 dark:bg-blue-800 opacity-65 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700 dark:bg-blue-800 dark:hover:bg-blue-700"}`}
+  >
+    <FontAwesomeIcon icon={icon} className="shrink-0 text-[11px]" />
+    <span>{label}</span>
+  </button>
+);
 
 export default SearchWOIS;

@@ -86,6 +86,128 @@ import {
   useResizableTableColumns,
 } from "@/NAYSA Cloud/Global/datatable.jsx";
 
+// Keep the selected stock-layer identities; scale only their picked quantities.
+const syncWOIssueQuantity = (row, quantity, parseNumber) => {
+  const allocations = Array.isArray(row.quantityEditAllocations) ? row.quantityEditAllocations
+    : Array.isArray(row.pickingAllocations) ? row.pickingAllocations : [];
+  const originalTotal = allocations.reduce((sum, allocation) => sum + (parseNumber(allocation.pickQty || 0) || 0), 0);
+  if (!allocations.length || originalTotal <= 0) return row;
+  let originalRunning = 0;
+  let allocatedRunning = 0;
+  const updatedAllocations = allocations.map((allocation, index) => {
+    originalRunning += parseNumber(allocation.pickQty || 0) || 0;
+    const cumulativeQty = index === allocations.length - 1 ? quantity
+      : Math.round(quantity * originalRunning / originalTotal * 1000000) / 1000000;
+    const pickQty = Math.round((cumulativeQty - allocatedRunning) * 1000000) / 1000000;
+    allocatedRunning = cumulativeQty;
+    return { ...allocation, pickQty };
+  });
+  return { ...row, quantityEditAllocations: allocations, pickingAllocations: updatedAllocations, qtyPicked: quantity, quantityPicked: quantity,
+    ...(Array.isArray(row.woIssueItems) && row.woIssueItems.length === 1 ? {
+      woIssueItems: [{ ...row.woIssueItems[0], pickingAllocations: updatedAllocations, qtyPicked: quantity, quantityPicked: quantity }],
+    } : {}),
+  };
+};
+
+const getWOIssueHeaderValues = (workOrder = {}, pickedStock = {}, current = {}) => {
+  const value = (row, ...keys) => keys.map((key) => row?.[key]).find((v) => v !== undefined && v !== null && String(v).trim() !== "") || "";
+  const woRC = value(workOrder, "pickRcCode", "PICK_RC_CODE", "rcCode", "RC_CODE");
+  const rcCode = woRC || value(current, "rcCode") || value(pickedStock, "rcCode", "RC_CODE");
+  const rcName = woRC ? value(workOrder, "pickRcName", "PICK_RC_NAME", "rcName", "RC_NAME") || woRC
+    : rcCode === current.rcCode ? current.rcName || rcCode : value(pickedStock, "rcName", "RC_NAME") || rcCode;
+  const defaultWH = value(workOrder, "pickWhouseCode", "PICK_WHOUSE_CODE");
+  const whCode = value(pickedStock, "warehouseCode", "whouseCode", "whCode", "WHOUSE_CODE") || defaultWH || current.WHcode || "";
+  const whName = value(pickedStock, "warehouseName", "whouseName", "whName", "WHOUSE_NAME") ||
+    (whCode === defaultWH ? value(workOrder, "pickWhouseName", "PICK_WHOUSE_NAME") : "") ||
+    (whCode === current.WHcode ? current.WHname : "") || whCode;
+  const locCode = value(pickedStock, "locationCode", "locCode", "LOC_CODE") ||
+    (whCode === defaultWH ? value(workOrder, "pickLocCode", "PICK_LOC_CODE") : "") ||
+    (whCode === current.WHcode ? current.locCode : "") || "";
+  const locName = value(pickedStock, "locationName", "locName", "LOC_NAME") ||
+    (whCode === defaultWH && locCode === value(workOrder, "pickLocCode", "PICK_LOC_CODE") ? value(workOrder, "pickLocName", "PICK_LOC_NAME") : "") ||
+    (whCode === current.WHcode && locCode === current.locCode ? current.locName : "") || locCode;
+  const reqRcCode = value(workOrder, "reqRcCode", "REQ_RC_CODE") || (woRC ? rcCode : current.reqRcCode || rcCode);
+  const reqRcName = value(workOrder, "reqRcName", "REQ_RC_NAME") ||
+    (reqRcCode === rcCode ? rcName : reqRcCode === current.reqRcCode ? current.reqRcName || reqRcCode : reqRcCode);
+  return { rcCode, rcName, reqRcCode, reqRcName, WHcode: whCode, WHname: whName, locCode, locName,
+    remarks: value(workOrder, "remarks", "REMARKS", "particular", "PARTICULAR") || current.remarks || "" };
+};
+
+/* =========================================================
+   WORK ORDER PICKING — DELETE AND RE-PICK HELPERS
+
+   handleDeleteRow uses these helpers to return a deleted WO item
+   to the picking list. Keep sourceWOLineNo as the original WO line;
+   lnNo is only the displayed transaction row number.
+
+   Retain allocations belonging to undeleted stock rows and remove
+   the deleted row's picks. Do not identify requirements by item code
+   alone: the same item may appear on different WO lines.
+   Re-picking replaces the matching WO requirement instead of
+   appending it again, including retrieved rows without UI identities.
+   These helpers update local form data only. Persistence continues
+   through the existing transaction Save flow.
+   ========================================================= */
+const numberOf = value => Number(String(value ?? 0).replace(/,/g, "")) || 0;
+const sourceLineOf = row => {
+  const nested = row?.woIssueItems?.[0];
+  const explicit = row?.sourceWOLineNo ?? row?.sourceLineNo ?? nested?.sourceWOLineNo;
+  const group = String(row?.groupId || row?.group_id || "");
+  const parsed = group.match(/^WO_LINE:(\d+)(?::|$)/i);
+  const line = numberOf(explicit || parsed?.[1] || (/^\d+$/.test(group) ? group : 0));
+  return line > 0 ? line : null;
+};
+const requirementKey = row => {
+  const line = sourceLineOf(row);
+  const code = String(row?.itemCode || row?.item_code || "").trim().toUpperCase();
+  return line && code ? `${line}:${code}` : "";
+};
+
+// Restore the WO requirement, retaining picks from any undeleted stock layers.
+const restoreDeletedWORequirement = ({ deletedRow, remainingRows = [], lookupItems = [], sourceItems = [], inventoryType }) => {
+  const key = requirementKey(deletedRow);
+  if (!key) return lookupItems;
+  const source = sourceItems.find(row => requirementKey(row) === key)
+    || lookupItems.find(row => requirementKey(row) === key)
+    || deletedRow.woIssueItems?.find(row => requirementKey(row) === key)
+    || deletedRow;
+  const retained = remainingRows.filter(row => requirementKey(row) === key);
+  const allocations = retained.flatMap(row => row.pickingAllocations || []);
+  const retainedQty = retained.reduce((sum, row) => sum + numberOf(row.quantity ?? row.qtyNeeded), 0);
+  const originalRemaining = source.unservedQty ?? source.remainingQty
+    ?? (source.requiredQty != null ? Math.max(numberOf(source.requiredQty) - numberOf(source.issuedQty), 0) : null)
+    ?? (numberOf(deletedRow.quantity ?? deletedRow.qtyNeeded) + retainedQty);
+  const quantity = Math.max(numberOf(originalRemaining), retainedQty);
+  const line = sourceLineOf(deletedRow);
+  const restored = {
+    ...source,
+    invType: source.invType || inventoryType,
+    sourceWOLineNo: line,
+    lnNo: line,
+    groupId: `WO_LINE:${line}`,
+    requiredQty: source.requiredQty ?? quantity,
+    unservedQty: quantity,
+    quantity,
+    qtyPicked: retainedQty,
+    quantityPicked: retainedQty,
+    balance: Math.max(quantity - retainedQty, 0),
+    pickingAllocations: allocations,
+    quantityEditAllocations: undefined,
+  };
+  return [...lookupItems.filter(row => requirementKey(row) !== key), restored]
+    .sort((a, b) => (sourceLineOf(a) || 0) - (sourceLineOf(b) || 0));
+};
+// Re-picking replaces the original requirement, including retrieved rows without UI-only identities.
+const mergeWOIssueDetailRows = (rows, replacement) => {
+  const key = requirementKey(replacement);
+  const matches = row => Boolean(replacement.sourceWOIssueIdentity && row.sourceWOIssueIdentity === replacement.sourceWOIssueIdentity)
+    || Boolean(key && requirementKey(row) === key);
+  const firstIndex = rows.findIndex(matches);
+  const next = rows.filter(row => !matches(row));
+  next.splice(firstIndex < 0 ? next.length : Math.min(firstIndex, next.length), 0, replacement);
+  return next;
+};
+
 const FGIS = () => {
   const loadedFromUrlRef = useRef(false);
   const detailRowsGLRef = useRef([]);
@@ -248,6 +370,8 @@ useEffect(() => {
     globalLookupHeader: [],
   });
   const [woLookupIssueItems, setWOLookupIssueItems] = useState([]);
+  // Preserve original WO requirements for restoring items after deletion.
+  const woRequirementSourceRef = useRef({ woNo: "", rows: [] });
   const [woLookupInventoryRows, setWOLookupInventoryRows] = useState([]);
   const [woLookupLoading, setWOLookupLoading] = useState(false);
 
@@ -668,6 +792,7 @@ useEffect(() => {
   // ==========================
 
   const handleReset = () => {
+    woRequirementSourceRef.current = { woNo: "", rows: [] };
     loadCompanyData();
 
     const today = new Date().toISOString().split("T")[0];
@@ -1112,6 +1237,8 @@ useEffect(() => {
   };
 
   const fetchTranData = async (fgisNo, branchCode, direction = "") => {
+    woRequirementSourceRef.current = { woNo: "", rows: [] };
+    setWOLookupIssueItems([]);
     const resetState = () => {
       updateState({
         documentNo: "",
@@ -2096,15 +2223,20 @@ useEffect(() => {
 
 
   const handleDeleteRow = (index) => {
-    if (isFormDisabled) return;
-    const updatedRows = [...detailRows];
-    updatedRows.splice(index, 1);
-
-    updateState({ detailRows: updatedRows });
-
+    if (isFormDisabled || !detailRows[index]) return;
+    const deletedRow = detailRows[index];
+    const updatedRows = detailRows.filter((_, rowIndex) => rowIndex !== index);
+    if (isProductionTranType || String(state.woNo || "").trim()) {
+      setWOLookupIssueItems(current => restoreDeletedWORequirement({
+        deletedRow, remainingRows: updatedRows,
+        lookupItems: !woRequirementSourceRef.current.woNo || woRequirementSourceRef.current.woNo === state.woNo ? current : [],
+        sourceItems: woRequirementSourceRef.current.woNo === state.woNo ? woRequirementSourceRef.current.rows : [],
+        inventoryType: "FG",
+      }));
+    }
+    updateState({ detailRows: updatedRows, detailRowsGL: [] });
     const totalQty = updatedRows.reduce(
-      (acc, r) => acc + (parseFormattedNumber(r.quantity ?? r.qtyNeeded ?? 0) || 0),
-      0,
+      (acc, row) => acc + (parseFormattedNumber(row.quantity ?? row.qtyNeeded ?? 0) || 0), 0,
     );
     updateTotalsDisplay(totalQty);
   };
@@ -2337,7 +2469,9 @@ useEffect(() => {
       row.itemAmount = computedAmount;
     }
 
-    updatedRows[index] = row;
+    updatedRows[index] = field === "quantity" && state.woNo
+      ? syncWOIssueQuantity(row, parseFormattedNumber(row.quantity || 0) || 0, parseFormattedNumber)
+      : row;
 
     const replicateFields = [
       "itemStat",
@@ -2711,7 +2845,7 @@ useEffect(() => {
   }, [navigate, location.pathname]);
 
   const handleHistoryRowPick = useCallback((row) => {
-    const docNo = row?.docNo;
+    const docNo = row?.docNo || row?.fgis_no || row?.fgisNo;
     const branchCode = row?.branchCode;
     if (!docNo || !branchCode) return;
     fetchTranData(docNo, branchCode);
@@ -2859,6 +2993,8 @@ useEffect(() => {
         rcName: selectedName,
         reqRcCode: selectedCode,
         reqRcName: selectedName,
+        detailRows: (state.detailRows || []).map((detail) => ({ ...detail, rcCode: selectedCode, rcName: selectedName })),
+        detailRowsGL: [],
         rcLookupModalOpen: false,
         rcLookupContext: "",
       });
@@ -3656,25 +3792,12 @@ useEffect(() => {
       getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) ||
       state.woNo;
     const pickedRow = await buildWOReferenceIssueDetailRow(header, item, selectedIndex, inventoryRows);
-    const pickedIdentity = pickedRow.sourceWOIssueIdentity;
+    const headerValues = getWOIssueHeaderValues(header, pickedRow, state);
     const currentRows = Array.isArray(state.detailRows) ? state.detailRows : [];
-    let didReplace = false;
+    const mergedRows = mergeWOIssueDetailRows(currentRows, pickedRow);
 
-    const mergedRows = currentRows.map((row) => {
-      if (row.sourceWOIssueIdentity !== pickedIdentity) return row;
-      didReplace = true;
-      return {
-        ...row,
-        ...pickedRow,
-        lnNo: row.lnNo || pickedRow.lnNo,
-      };
-    });
-
-    if (!didReplace) {
-      mergedRows.push(pickedRow);
-    }
-
-    const numberedRows = mergedRows.map((row, index) => ({ ...row, lnNo: index + 1 }));
+    const numberedRows = mergedRows.map((row, index) => ({ ...row, lnNo: index + 1,
+      ...(headerValues.rcCode ? { rcCode: headerValues.rcCode, rcName: headerValues.rcName } : {}) }));
     const totalQty = numberedRows.reduce(
       (acc, row) => acc + (parseFormattedNumber(row.quantity ?? row.qtyNeeded ?? 0) || 0),
       0,
@@ -3683,6 +3806,7 @@ useEffect(() => {
 
     updateTotalsDisplay(totalQty);
     updateState({
+      ...headerValues,
       woNo: selectedWoNo,
       bomCode: getFirstValue(header.bomCode, header.BOM_CODE),
       bomItemCode: getFirstValue(header.bomItemCode, header.BOM_ITEM_CODE, header.itemCode, header.ITEM_CODE),
@@ -3717,6 +3841,7 @@ useEffect(() => {
       getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) ||
       state.woNo;
     const pickedRow = await buildWOReferenceFGRow(header, issueItems);
+    const headerValues = getWOIssueHeaderValues(header, pickedRow, state);
     const pickedIdentity = `wo:${selectedWoNo}`;
     const currentRows = Array.isArray(state.detailRows) ? state.detailRows : [];
     let didReplace = false;
@@ -3736,7 +3861,8 @@ useEffect(() => {
       mergedRows.push(pickedRow);
     }
 
-    const numberedRows = mergedRows.map((row, index) => ({ ...row, lnNo: index + 1 }));
+    const numberedRows = mergedRows.map((row, index) => ({ ...row, lnNo: index + 1,
+      ...(headerValues.rcCode ? { rcCode: headerValues.rcCode, rcName: headerValues.rcName } : {}) }));
     const totalQty = numberedRows.reduce(
       (acc, row) => acc + (parseFormattedNumber(row.quantity ?? row.qtyNeeded ?? 0) || 0),
       0,
@@ -3744,6 +3870,7 @@ useEffect(() => {
 
     updateTotalsDisplay(totalQty);
     updateState({
+      ...headerValues,
       woNo: selectedWoNo,
       bomCode: getFirstValue(header.bomCode, header.BOM_CODE),
       bomItemCode: getFirstValue(header.bomItemCode, header.BOM_ITEM_CODE, header.itemCode, header.ITEM_CODE),
@@ -3826,7 +3953,7 @@ useEffect(() => {
   };
 
   const handleOpenWOReferenceLookup = () => {
-    if (isFormDisabled || state.isOpenReferenceWO) return;
+    if (isFormDisabled) return;
 
     if (state.tranType !== "PROD") {
         Swal.fire({
@@ -3846,18 +3973,20 @@ useEffect(() => {
         return;
     }
 
-    setWOLookupIssueItems([]);
     setWOLookupInventoryRows([]);
     updateState({ showWOLookup: true });
     setShowTypeDropdown(false);
 };
 
   const handleSelectWOLookupPreview = async (row) => {
-    if (!row) return;
+    if (!row || isFormDisabled) return;
+    updateState({ remarks: getFirstValue(row.remarks, row.REMARKS, row.particular, row.PARTICULAR, state.remarks) });
 
     if (row?.dt1 || row?.details || row?.detailRows) {
       const rows = row?.dt1 || row?.details || row?.detailRows || [];
-      setWOLookupIssueItems(normalizeFGWOLookupIssueRows(rows));
+      const normalized = normalizeFGWOLookupIssueRows(rows);
+      woRequirementSourceRef.current = { woNo: getFirstValue(row.woNo, row.WO_NO), rows: normalized };
+      setWOLookupIssueItems(normalized);
       setWOLookupInventoryRows([]);
       return;
     }
@@ -3870,7 +3999,10 @@ useEffect(() => {
         ? reference.details
         : reference?.header?.dt1 || reference?.header?.details || reference?.header?.detailRows || [];
 
-      setWOLookupIssueItems(normalizeFGWOLookupIssueRows(rows));
+      updateState({ remarks: getFirstValue(reference?.header?.remarks, reference?.header?.REMARKS, reference?.header?.particular, row.remarks, row.particular, state.remarks) });
+      const normalized = normalizeFGWOLookupIssueRows(rows);
+      woRequirementSourceRef.current = { woNo: getFirstValue(reference?.header?.woNo, row.woNo, row.WO_NO), rows: normalized };
+      setWOLookupIssueItems(normalized);
       setWOLookupInventoryRows([]);
     } catch (error) {
       console.error("FGIS WO preview error:", error);
@@ -3967,7 +4099,39 @@ useEffect(() => {
     }
   };
 
-  const handleApplyWOLookup = async ({ action, workOrder, item, selectedItemIndex, issueItems, inventory } = {}) => {
+  const handleApplyWOLookup = async ({ action, workOrder, item, selectedItemIndex, issueItems, inventory, picks = [] } = {}) => {
+    if (isFormDisabled) return false;
+    if (action === "auto-pick-all") {
+      if (!workOrder || !picks.length) return false;
+      const selectedWoNo = getFirstValue(workOrder.woNo, workOrder.WO_NO);
+      let currentRows = Array.isArray(state.detailRows) ? [...state.detailRows] : [];
+      if (state.woNo && state.woNo !== selectedWoNo && currentRows.length) {
+        const result = await Swal.fire({ title: "Change Work Order?", text: "Existing item details will be replaced.", icon: "warning", showCancelButton: true });
+        if (!result.isConfirmed) return false;
+        currentRows = [];
+      }
+      let headerValues;
+      for (const job of picks) {
+        const row = await buildWOReferenceIssueDetailRow(workOrder, job.item, job.selectedItemIndex, job.inventory);
+        headerValues ||= getWOIssueHeaderValues(workOrder, row, state);
+        currentRows = mergeWOIssueDetailRows(currentRows, row);
+      }
+      const numberedRows = currentRows.map((row, index) => ({ ...row, lnNo: index + 1,
+        ...(headerValues.rcCode ? { rcCode: headerValues.rcCode, rcName: headerValues.rcName } : {}) }));
+      const appliedIndices = new Set(picks.map(job => job.selectedItemIndex));
+      const remaining = (issueItems || woLookupIssueItems).filter((_, index) => !appliedIndices.has(index));
+      updateState({ ...headerValues, woNo: selectedWoNo,
+        bomCode: getFirstValue(workOrder.bomCode, workOrder.BOM_CODE),
+        bomItemCode: getFirstValue(workOrder.bomItemCode, workOrder.itemCode, workOrder.ITEM_CODE),
+        bomItemName: getFirstValue(workOrder.bomItemName, workOrder.itemName, workOrder.ITEM_NAME),
+        bomUomCode: getFirstValue(workOrder.bomUomCode, workOrder.uomCode, workOrder.UOM_CODE),
+        isOpenReferenceWO: true, detailRows: numberedRows, detailRowsGL: [], showWOLookup: remaining.length > 0 });
+      updateTotalsDisplay(numberedRows.reduce((sum, row) => sum + (parseFormattedNumber(row.quantity) || 0), 0));
+      setWOLookupIssueItems(remaining);
+      setWOLookupInventoryRows([]);
+      setShowTypeDropdown(false);
+      return true;
+    }
     if (action === "reset") {
       setWOLookupIssueItems([]);
       setWOLookupInventoryRows([]);
@@ -4135,7 +4299,7 @@ useEffect(() => {
   const fgisGlEnterNextRowZeroClearFields = ["debit", "credit", "debitFx1", "creditFx1", "debitFx2", "creditFx2"];
 
   const handleAddBlankRow = (index) => {
-    if (isFormDisabled) return;
+    if (isFormDisabled || isProductionTranType || String(state.woNo || detailRows[index]?.woNo || "").trim()) return;
 
     const blankRow = {
       itemCode: "",
@@ -4735,7 +4899,7 @@ useEffect(() => {
                   id="WHcode"
                   label="Warehouse"
                   type="lookup"
-                  value={state.WHname || state.WHcode || ""}
+                  value={state.WHcode && state.WHname && state.WHcode !== state.WHname ? `${state.WHcode} - ${state.WHname}` : state.WHname || state.WHcode || ""}
                   required={!isProductionTranType}
                   readOnly
                   disabled={isFormDisabled}
@@ -4747,7 +4911,7 @@ useEffect(() => {
                   id="locName"
                   label="Location"
                   type="lookup"
-                  value={state.locName || state.locCode || ""}
+                  value={state.locCode && state.locName && state.locCode !== state.locName ? `${state.locCode} - ${state.locName}` : state.locName || state.locCode || ""}
                   required={!isProductionTranType}
                   readOnly
                   disabled={isFormDisabled}
@@ -4815,10 +4979,13 @@ useEffect(() => {
                     <FieldRenderer
                       id="woNo"
                       label="Work Order No."
-                      type="text"
+                      type="lookup"
                       value={woNo || ""}
+                      required
                       readOnly
-                      disabled
+                      disabled={isFormDisabled}
+                      lookupDisabled={isFormDisabled}
+                      onLookup={handleOpenWOReferenceLookup}
                     />
 
                     <FieldRenderer
@@ -4987,7 +5154,7 @@ useEffect(() => {
                           style={transactionActionsCellStyle}
                         >
                           <div className="flex items-center justify-center gap-1">
-                            {!state.isOpenReferenceWO && !state.isOpenReferenceCJO && (
+                            {!state.isOpenReferenceWO && !state.isOpenReferenceCJO && !isProductionTranType && !String(state.woNo || row.woNo || "").trim() && (
                               <button
                                 type="button"
                                 className="global-tran-td-button-add-ui"
@@ -5345,6 +5512,7 @@ useEffect(() => {
       {showWOLookup && (
         <WOLookupModal
           isOpen={showWOLookup}
+          stagedIssueRows={detailRows} stagedWorkOrderNo={state.woNo || ""}
           branchCode={state.branchCode || ""}
           whouseCode={state.WHcode || ""}
           locCode={state.locCode || ""}

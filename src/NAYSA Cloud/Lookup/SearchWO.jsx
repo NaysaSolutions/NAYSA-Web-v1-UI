@@ -83,6 +83,7 @@ const SearchWO = ({
     subtitle="Closed Work Orders only - WO_STATUS = C and Remaining Qty > 0",
     noRecordMessage="No closed Work Order available for FGIS.",
     tipMessage = "",
+    showCost = true,
 }) => {
     const [filter, setFilter] = useState("");
     const [rows, setRows] = useState([]);
@@ -237,7 +238,7 @@ const SearchWO = ({
                                 <th className="border-b border-slate-200 px-4 py-2.5 text-right">WO Qty</th>
                                 <th className="border-b border-slate-200 px-4 py-2.5 text-right">WOR Qty</th>
                                 <th className="border-b border-slate-200 px-4 py-2.5 text-right">Remaining</th>
-                                <th className="border-b border-slate-200 px-4 py-2.5 text-right">Unit Cost</th>
+                                {showCost && <th className="border-b border-slate-200 px-4 py-2.5 text-right">Unit Cost</th>}
                                 <th className="border-b border-slate-200 px-4 py-2.5">Status</th>
                             </tr>
                         </thead>
@@ -268,9 +269,9 @@ const SearchWO = ({
                                         <td className="px-4 py-2.5 text-right text-slate-600">{woQty.toLocaleString()}</td>
                                         <td className="px-4 py-2.5 text-right text-slate-600">{worQty.toLocaleString()}</td>
                                         <td className="px-4 py-2.5 text-right font-semibold text-slate-700">{remainingQty.toLocaleString()}</td>
-                                        <td className="px-4 py-2.5 text-right text-slate-600">
+                                        {showCost && <td className="px-4 py-2.5 text-right text-slate-600">
                                             {unitCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}
-                                        </td>
+                                        </td>}
                                         <td className="px-4 py-2.5">
                                             <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-100">
                                                 {status || "C"}

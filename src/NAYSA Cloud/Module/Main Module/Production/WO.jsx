@@ -15,6 +15,9 @@ import { useReset } from "@/NAYSA Cloud/Components/ResetContext.jsx";
 import BOMReferenceLookupModal from "@/NAYSA Cloud/Lookup/SearchBOMRef.jsx";
 import BranchLookupModal from "@/NAYSA Cloud/Lookup/SearchBranchRef.jsx";
 import COAMastLookupModal from "@/NAYSA Cloud/Lookup/SearchCOAMast.jsx";
+import WarehouseLookupModal from "@/NAYSA Cloud/Lookup/SearchWareMast.jsx";
+import LocationLookupModal from "@/NAYSA Cloud/Lookup/SearchLocation.jsx";
+import RCLookupModal from "@/NAYSA Cloud/Lookup/SearchRCMast.jsx";
 import PayeeMastLookupModal from "@/NAYSA Cloud/Lookup/SearchVendMast.jsx";
 import AllTranHistory from "@/NAYSA Cloud/Lookup/SearchGlobalTranHistory.jsx";
 import AllTranDocNo from "@/NAYSA Cloud/Lookup/SearchDocNo.jsx";
@@ -124,6 +127,16 @@ const EMPTY_HD = {
   stdOverhead: 0,
   stdLaborRate: 0,
   stdOverheadRate: 0,
+  pickWhouseCode: "",
+  pickWhouseName: "",
+  pickLocCode: "",
+  pickLocName: "",
+  pickRcCode: "",
+  pickRcName: "",
+  prodWhouseCode: "",
+  prodWhouseName: "",
+  prodLocCode: "",
+  prodLocName: "",
   woStatus: "O",
   cancelled: "",
   noReprints: "0",
@@ -293,6 +306,16 @@ function normalizeHd(hd = {}) {
     acctName: hd.acctName || hd.ACCT_NAME || "",
     tranType: hd.tranType || hd.TRAN_TYPE || "JV",
     remarks: hd.remarks || hd.REMARKS || "",
+    pickWhouseCode: hd.pickWhouseCode ?? hd.PICK_WHOUSE_CODE ?? "",
+    pickWhouseName: hd.pickWhouseName ?? hd.PICK_WHOUSE_NAME ?? "",
+    pickLocCode: hd.pickLocCode ?? hd.PICK_LOC_CODE ?? "",
+    pickLocName: hd.pickLocName ?? hd.PICK_LOC_NAME ?? "",
+    pickRcCode: hd.pickRcCode ?? hd.PICK_RC_CODE ?? "",
+    pickRcName: hd.pickRcName ?? hd.PICK_RC_NAME ?? "",
+    prodWhouseCode: hd.prodWhouseCode ?? hd.PROD_WHOUSE_CODE ?? "",
+    prodWhouseName: hd.prodWhouseName ?? hd.PROD_WHOUSE_NAME ?? "",
+    prodLocCode: hd.prodLocCode ?? hd.PROD_LOC_CODE ?? "",
+    prodLocName: hd.prodLocName ?? hd.PROD_LOC_NAME ?? "",
     woStatus: normalizedStatus,
     cancelled: hd.cancelled || hd.CANCELLED || "",
     noReprints: String(hd.noReprints ?? hd.NO_REPRINTS ?? "0"),
@@ -419,6 +442,11 @@ export default function WO() {
     bom: false,
     account: false,
     vendor: false,
+    pickWarehouse: false,
+    pickLocation: false,
+    pickRC: false,
+    prodWarehouse: false,
+    prodLocation: false,
   });
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
@@ -839,6 +867,9 @@ export default function WO() {
       ...prev,
       branchCode: branch.branchCode || "",
       branchName: branch.branchName || branch.branchCode || "",
+      ...(prev.branchCode !== branch.branchCode ? { pickWhouseCode: "", pickWhouseName: "",
+        pickLocCode: "", pickLocName: "", pickRcCode: "", pickRcName: "",
+        prodWhouseCode: "", prodWhouseName: "", prodLocCode: "", prodLocName: "" } : {}),
     }));
   };
 
@@ -874,6 +905,46 @@ export default function WO() {
         : "global-tran-stat-text-finalized-ui";
   const documentID = hd.woId || hd.woNo;
   const isFormDisabled = isReadOnly || isViewDocument || isClosed || loading;
+  const canEditPicking = !isFormDisabled && ["O", "R"].includes(statusText) &&
+    ["O", "R"].includes(String(hd.woStatus || "O").toUpperCase()) && String(hd.cancelled || "").toUpperCase() !== "Y";
+  const updatePicking = (patch) => {
+    if (!canEditPicking) return;
+    setHd((prev) => ({ ...prev, ...patch }));
+  };
+  const handlePickingWarehouse = (row) => {
+    setLookupOpen((prev) => ({ ...prev, pickWarehouse: false }));
+    if (!row || !canEditPicking) return;
+    const code = row.whCode ?? row.WH_CODE ?? row.whouseCode ?? row.WHOUSE_CODE ?? "";
+    updatePicking({ pickWhouseCode: code, pickWhouseName: row.whName ?? row.WH_NAME ?? row.whouseName ?? "",
+      ...(code !== hd.pickWhouseCode ? { pickLocCode: "", pickLocName: "" } : {}) });
+  };
+  const handlePickingLocation = (row) => {
+    setLookupOpen((prev) => ({ ...prev, pickLocation: false }));
+    if (!row || !canEditPicking || !hd.pickWhouseCode) return;
+    const whCode = row.whCode ?? row.WH_CODE ?? "";
+    if (whCode && whCode !== hd.pickWhouseCode) return;
+    updatePicking({ pickLocCode: row.locCode ?? row.LOC_CODE ?? "", pickLocName: row.locName ?? row.LOC_NAME ?? "" });
+  };
+  const handleProductionWarehouse = (row) => {
+    setLookupOpen((prev) => ({ ...prev, prodWarehouse: false }));
+    if (!row || !canEditPicking) return;
+    const code = row.whCode ?? row.WH_CODE ?? row.whouseCode ?? row.WHOUSE_CODE ?? "";
+    updatePicking({ prodWhouseCode: code, prodWhouseName: row.whName ?? row.WH_NAME ?? row.whouseName ?? "",
+      ...(code !== hd.prodWhouseCode ? { prodLocCode: "", prodLocName: "" } : {}) });
+  };
+  const handleProductionLocation = (row) => {
+    setLookupOpen((prev) => ({ ...prev, prodLocation: false }));
+    if (!row || !canEditPicking || !hd.prodWhouseCode) return;
+    const whCode = row.whCode ?? row.WH_CODE ?? "";
+    if (whCode && whCode !== hd.prodWhouseCode) return;
+    updatePicking({ prodLocCode: row.locCode ?? row.LOC_CODE ?? "", prodLocName: row.locName ?? row.LOC_NAME ?? "" });
+  };
+  const handlePickingRC = (row) => {
+    setLookupOpen((prev) => ({ ...prev, pickRC: false }));
+    if (!row || !canEditPicking) return;
+    updatePicking({ pickRcCode: row.rcCode ?? row.RC_CODE ?? "", pickRcName: row.rcName ?? row.RC_NAME ?? "" });
+  };
+
   const infoTabClass = (tab) =>
     `global-tran-tab-padding-ui ${
       infoTab === tab ? "global-tran-tab-text_active-ui" : "global-tran-tab-text_inactive-ui"
@@ -1144,6 +1215,7 @@ export default function WO() {
             <button type="button" className={infoTabClass("bom")} onClick={() => setInfoTab("bom")}>BOM Information</button>
             <button type="button" className={infoTabClass("other")} onClick={() => setInfoTab("other")}>Other Information</button>
             <button type="button" className={infoTabClass("run")} onClick={() => setInfoTab("run")}>Over/(Under) Run</button>
+            <button type="button" className={infoTabClass("picking")} onClick={() => setInfoTab("picking")}>Picking Information</button>
           </div>
 
           {infoTab === "bom" && (
@@ -1237,6 +1309,37 @@ export default function WO() {
               </div>
             </div>
           )}
+
+          {infoTab === "picking" && (
+            <div className="grid grid-cols-1 gap-4 rounded-lg md:grid-cols-2 lg:grid-cols-3">
+              <FieldRenderer id="pickWhouseCode" label="Picking Warehouse" type="lookup"
+                value={[hd.pickWhouseCode, hd.pickWhouseName].filter(Boolean).join(" - ")}
+                readOnly editableLookup disabled={!canEditPicking} lookupDisabled={!canEditPicking}
+                onLookup={() => canEditPicking && setLookupOpen((prev) => ({ ...prev, pickWarehouse: true }))}
+                onClear={() => updatePicking({ pickWhouseCode: "", pickWhouseName: "", pickLocCode: "", pickLocName: "" })} />
+              <FieldRenderer id="pickLocCode" label="Picking Location" type="lookup"
+                value={[hd.pickLocCode, hd.pickLocName].filter(Boolean).join(" - ")}
+                readOnly editableLookup disabled={!canEditPicking || !hd.pickWhouseCode} lookupDisabled={!canEditPicking || !hd.pickWhouseCode}
+                onLookup={() => canEditPicking && hd.pickWhouseCode && setLookupOpen((prev) => ({ ...prev, pickLocation: true }))}
+                onClear={() => updatePicking({ pickLocCode: "", pickLocName: "" })} />
+              <FieldRenderer id="pickRcCode" label="Responsibility Center" type="lookup"
+                value={[hd.pickRcCode, hd.pickRcName].filter(Boolean).join(" - ")}
+                readOnly editableLookup disabled={!canEditPicking} lookupDisabled={!canEditPicking}
+                onLookup={() => canEditPicking && setLookupOpen((prev) => ({ ...prev, pickRC: true }))}
+                onClear={() => updatePicking({ pickRcCode: "", pickRcName: "" })} />
+              <div className="border-t border-slate-200 pt-3 text-sm font-semibold text-slate-700 md:col-span-2 lg:col-span-3">Production Receipt Defaults</div>
+              <FieldRenderer id="prodWhouseCode" label="Default Production Warehouse" type="lookup"
+                value={[hd.prodWhouseCode, hd.prodWhouseName].filter(Boolean).join(" - ")}
+                readOnly editableLookup disabled={!canEditPicking} lookupDisabled={!canEditPicking}
+                onLookup={() => canEditPicking && setLookupOpen((prev) => ({ ...prev, prodWarehouse: true }))}
+                onClear={() => updatePicking({ prodWhouseCode: "", prodWhouseName: "", prodLocCode: "", prodLocName: "" })} />
+              <FieldRenderer id="prodLocCode" label="Default Production Location" type="lookup"
+                value={[hd.prodLocCode, hd.prodLocName].filter(Boolean).join(" - ")}
+                readOnly editableLookup disabled={!canEditPicking || !hd.prodWhouseCode} lookupDisabled={!canEditPicking || !hd.prodWhouseCode}
+                onLookup={() => canEditPicking && hd.prodWhouseCode && setLookupOpen((prev) => ({ ...prev, prodLocation: true }))}
+                onClear={() => updatePicking({ prodLocCode: "", prodLocName: "" })} />
+            </div>
+          )}
         </div>
 
         <div className="global-tran-tab-div-ui">
@@ -1308,6 +1411,17 @@ export default function WO() {
           amountDecimals={2}
         />
       </div>
+
+      <WarehouseLookupModal isOpen={lookupOpen.prodWarehouse && canEditPicking}
+        onClose={handleProductionWarehouse} branchCode={hd.branchCode} filter="ActiveAll" />
+      <LocationLookupModal isOpen={lookupOpen.prodLocation && canEditPicking}
+        onClose={handleProductionLocation} whCode={hd.prodWhouseCode} filter="ActiveAll" />
+      <WarehouseLookupModal isOpen={lookupOpen.pickWarehouse && canEditPicking}
+        onClose={handlePickingWarehouse} branchCode={hd.branchCode} filter="ActiveAll" />
+      <LocationLookupModal isOpen={lookupOpen.pickLocation && canEditPicking}
+        onClose={handlePickingLocation} whCode={hd.pickWhouseCode} filter="ActiveAll" />
+      <RCLookupModal isOpen={lookupOpen.pickRC && canEditPicking}
+        onClose={handlePickingRC} customParam="ActiveAll" />
 
       <BranchLookupModal
         isOpen={lookupOpen.branch}

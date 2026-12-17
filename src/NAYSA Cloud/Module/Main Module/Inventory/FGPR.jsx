@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
     faMagnifyingGlass,
     faPlus,
-    faMinus,
+    faTrashAlt,
     faBoxesStacked,
 } from "@fortawesome/free-solid-svg-icons";
 
@@ -56,6 +56,7 @@ import {
     useSwalErrorAlert,
     useSwalProceedConfirm,
 } from "@/NAYSA Cloud/Global/behavior.jsx";
+import { useTopAccountRow } from "@/NAYSA Cloud/Global/top1RefTable.js";
 import { LoadingSpinner } from "@/NAYSA Cloud/Global/utilities.jsx";
 import {
     transactionActionsCellStyle,
@@ -266,6 +267,10 @@ const showSprocValidationToast = (message) => {
 };
 
 const detailConfigKeyMap = {
+    lnno: "lineNo",
+    ln_no: "lineNo",
+    ln: "lineNo",
+    lineno: "lineNo",
     line_no: "lineNo",
     item_code: "itemCode",
     item_no: "itemCode",
@@ -304,6 +309,10 @@ const detailConfigKeyMap = {
 };
 
 const summaryConfigKeyMap = {
+    lnno: "lineNo",
+    ln_no: "lineNo",
+    ln: "lineNo",
+    lineno: "lineNo",
     line_no: "lineNo",
     rec_no: "lineNo",
     acct_code: "acctCode",
@@ -387,6 +396,18 @@ const normalizeConfigColumns = (configRows, keyMap) => {
         .filter((column) => Boolean(column.key));
 };
 
+const getGLAccountRequirements = (account = {}) => {
+    const isRequired = (value) => ["Y", "YES", "TRUE", "1"].includes(String(value ?? "").trim().toUpperCase());
+    return {
+        requiresRC: isRequired(getValue(account, "reqRC", "reqRc", "req_rc", "REQ_RC", "rcReq", "requiresRC")),
+        requiresSL: isRequired(getValue(account, "reqSL", "reqSl", "req_sl", "REQ_SL", "slReq", "requiresSL")),
+    };
+};
+
+const isFGPRCostColumn = (column = {}) => /cost|amount|amt|price|valuation|debit|credit|stdlabor|stdoverhead|laborrate|overheadrate/.test(
+    String(column.key || "").replace(/[_\s-]/g, "").toLowerCase() + " " + String(column.label || "").toLowerCase()
+);
+
 const FGPR = () => {
     const navigate = useNavigate();
     const location = useLocation();
@@ -406,6 +427,8 @@ const FGPR = () => {
     // Keep codes as strings so leading zeroes are preserved.
     const defaultBranchCode = String(currentUserRow?.branchCode ?? "").trim();
     const defaultBranchName = String(currentUserRow?.branchName ?? "").trim();
+    const viewCostSetting = currentUserRow?.viewCostamt ?? currentUserRow?.view_costamt ?? currentUserRow?.VIEW_COSTAMT;
+    const canViewCost = !["N", "NO", "FALSE", "0"].includes(String(viewCostSetting ?? "").trim().toUpperCase());
     const activeUserCode = String(currentUserRow?.userCode || user?.USER_CODE || user?.userCode || "").trim();
 
     const initialState = useMemo(
@@ -445,6 +468,8 @@ const FGPR = () => {
 
             detailRows: [],
             detailRowsGL: [],
+            hasRetrievedTransaction: false,
+            documentCancelled: "",
             detailColumns: [],
             summaryColumns: [],
 
@@ -534,6 +559,26 @@ const FGPR = () => {
     const isFormDisabled =
         state.isViewDocument || ["FINALIZED", "CANCELLED", "CLOSED", "POSTED"].includes(displayStatus);
 
+    const canCopyTransaction = Boolean(state.hasRetrievedTransaction && state.documentID) &&
+        displayStatus !== "CANCELLED" && !["Y", "1", "TRUE"].includes(String(state.documentCancelled || "").toUpperCase()) && !state.isLoading;
+
+    const [accountRequirements, setAccountRequirements] = useState({});
+    const glAccountCodes = [...new Set((state.detailRowsGL || []).map((row) => row.acctCode).filter(Boolean))].sort().join("|");
+    useEffect(() => {
+        let cancelled = false;
+        const codes = glAccountCodes ? glAccountCodes.split("|") : [];
+        Promise.all(codes.map(async (code) => [code, await useTopAccountRow(code)]))
+            .then((accounts) => {
+                if (!cancelled) setAccountRequirements(Object.fromEntries(accounts
+                    .filter(([, account]) => account)
+                    .map(([code, account]) => [code, getGLAccountRequirements(account)])));
+            });
+        return () => { cancelled = true; };
+    }, [glAccountCodes, activeUserCode]);
+    const glRequires = (row, field) => Boolean(row?.acctCode &&
+        (accountRequirements[row.acctCode] || getGLAccountRequirements(row))[field]);
+
+    const hasWOReference = state.isOpenReferenceWO || Boolean(String(state.woNo || "").trim());
     const hasItemDetails = Array.isArray(state.detailRows) && state.detailRows.length > 0;
     // A new, unsaved receipt may change branch (with confirmation if populated).
     // Never change the branch of a saved/retrieved transaction.
@@ -564,8 +609,18 @@ const FGPR = () => {
         };
     }, [state.detailRows, state.detailRowsGL]);
 
-    const detailTableColumns = useMemo(() => state.detailColumns || [], [state.detailColumns]);
-    const summaryTableColumns = useMemo(() => state.summaryColumns || [], [state.summaryColumns]);
+    const detailTableColumns = useMemo(() => (state.detailColumns || []).filter((column) => canViewCost || !isFGPRCostColumn(column)).map((column) => ({
+        ...column,
+        width: ({ lineNo: 56, itemCode: 120, itemName: 260, uomCode: 90, quantity: 120,
+            unitCost: 130, itemAmount: 130, lotNo: 130, bbDate: 130, qstatCode: 130,
+            whouseCode: 120, locCode: 120, acctCode: 130, rcCode: 120, slCode: 120 })[column.key] || column.width,
+    })), [state.detailColumns, canViewCost]);
+    const summaryTableColumns = useMemo(() => (canViewCost ? state.summaryColumns || [] : [])
+        .filter((column) => !["vatCode", "vatDesc", "vatName", "atcCode", "atcDesc", "atcName", "ewtCode", "ewtDesc"].includes(column.key))
+        .map((column) => ({ ...column, width: ({ lineNo: 56, acctCode: 120, rcCode: 120,
+            sltypeCode: 120, slCode: 120, particular: 320, debit: 140, credit: 140,
+            debitFx1: 140, creditFx1: 140, debitFx2: 140, creditFx2: 140,
+            slRefNo: 120, slRefDate: 130, remarks: 160 })[column.key] || column.width })), [state.summaryColumns, canViewCost]);
 
     const {
         getColumnStyle: getDetailColumnStyle,
@@ -710,14 +765,17 @@ const FGPR = () => {
         }
     };
 
-    const normalizeDetailRow = (row = {}, index = 0) => {
+    const normalizeDetailRow = (row = {}, index = 0, headerDefaults = { whouseCode: state.WHCode, locCode: state.LocCode }) => {
+        const whouseCode = getValue(row, "whouseCode", "whouse_code", "WHOUSE_CODE", "WH_CODE", "whCode") || headerDefaults.whouseCode || "";
+        const locCode = getValue(row, "locCode", "loc_code", "LOC_CODE", "LocCode") ||
+            (whouseCode === headerDefaults.whouseCode ? headerDefaults.locCode || "" : "");
         const quantity = amountRaw(getValue(row, "quantity", "QUANTITY", "qty", "worQty", "WOR_QTY"));
         const unitCost = amountRaw(getValue(row, "unitCost", "unit_cost", "UNIT_COST"));
         const itemAmount = amountRaw(getValue(row, "itemAmount", "item_amount", "ITEM_AMOUNT", "amount", "AMOUNT")) || quantity * unitCost;
 
         return {
             id: getValue(row, "id", "ID", "groupId", "GROUP_ID") || `${Date.now()}-${index}`,
-            lineNo: getValue(row, "lineNo", "line_no", "LINE_NO", "ln", "LN") || String(index + 1),
+            lineNo: getValue(row, "lineNo", "lnNo", "LN_NO", "line_no", "LINE_NO", "ln", "LN") || String(index + 1),
             itemCode: getValue(row, "itemCode", "item_code", "ITEM_CODE", "itemNo", "item_no", "ITEM_NO"),
             itemName: getValue(row, "itemName", "item_name", "ITEM_NAME", "itemDesc", "item_desc", "ITEM_DESC"),
             categCode: getValue(row, "categCode", "categ_code", "CATEG_CODE"),
@@ -730,8 +788,8 @@ const FGPR = () => {
             bbDate: toDateInput(getValue(row, "bbDate", "bb_date", "BB_DATE")),
             qstatCode: getValue(row, "qstatCode", "qstat_code", "QSTAT_CODE", "qsCode", "qs_code", "QS_CODE"),
             qtyHand: amountValue(getValue(row, "qtyHand", "qty_hand", "QTY_HAND"), 6),
-            whouseCode: getValue(row, "whouseCode", "whouse_code", "WHOUSE_CODE", "WH_CODE", "whCode") || state.WHCode,
-            locCode: getValue(row, "locCode", "loc_code", "LOC_CODE", "LocCode") || state.LocCode,
+            whouseCode,
+            locCode,
             acctCode: getValue(row, "acctCode", "acct_code", "ACCT_CODE"),
             rcCode: getValue(row, "rcCode", "rc_code", "RC_CODE", "actCode", "act_code", "ACT_CODE"),
             sltypeCode: getValue(row, "sltypeCode", "sltype_code", "SLTYPE_CODE"),
@@ -756,6 +814,7 @@ const FGPR = () => {
         const atcDesc = getValue(row, "atcDesc", "atc_desc", "ATC_DESC", "ewtDesc", "ewt_desc", "EWT_DESC", "atcName", "atc_name", "ATC_NAME");
 
         return {
+            ...getGLAccountRequirements(row),
             id: getValue(row, "id", "ID") || `gl-${Date.now()}-${index}`,
             lineNo: getValue(row, "lineNo", "line_no", "LINE_NO", "recNo", "rec_no", "REC_NO") || String(index + 1),
             acctCode: getValue(row, "acctCode", "acct_code", "ACCT_CODE"),
@@ -876,23 +935,23 @@ const FGPR = () => {
 
     const validateBeforeSave = () => {
         if (!state.branchCode) {
-            Swal.fire({ icon: "warning", title: "Required", text: "Please select Branch." });
+            showSprocValidationToast("Please select Branch.");
             return false;
         }
         if (!state.fgprDate) {
-            Swal.fire({ icon: "warning", title: "Required", text: "Please select FGPR Date." });
+            showSprocValidationToast("Please select FGPR Date.");
             return false;
         }
         if (!state.WHCode) {
-            Swal.fire({ icon: "warning", title: "Required", text: "Please select Warehouse." });
+            showSprocValidationToast("Please select Warehouse.");
             return false;
         }
         if (!state.LocCode) {
-            Swal.fire({ icon: "warning", title: "Required", text: "Please select Location." });
+            showSprocValidationToast("Please select Location.");
             return false;
         }
         if (!Array.isArray(state.detailRows) || state.detailRows.length === 0) {
-            Swal.fire({ icon: "warning", title: "Required", text: "Please add at least one item detail." });
+            showSprocValidationToast("Please add at least one item detail.");
             return false;
         }
 
@@ -929,6 +988,8 @@ const FGPR = () => {
 
             updateState({
                 documentID: getValue(parsed, "fgprHdId", "fgprId", "FGPR_ID", "documentID", "docId"),
+                hasRetrievedTransaction: true,
+                documentCancelled: getValue(parsed, "fgprCancelled", "fgpr_cancelled", "FGPR_CANCELLED", "cancelled"),
                 documentNo: getValue(parsed, "fgprNo", "FGPR_NO", "docNo", "documentNo"),
                 documentStatus: getValue(parsed, "fgprStatus", "fgpr_status", "FGPR_STATUS", "stat", "status", "STAT"),
                 status: getValue(parsed, "fgprStatus", "fgpr_status", "FGPR_STATUS", "stat", "status", "STAT") || "OPEN",
@@ -943,8 +1004,8 @@ const FGPR = () => {
                 branchName: getValue(parsed, "branchName", "branch_name", "BRANCH_NAME") ||
                     ((getValue(parsed, "branchCode", "BRANCH_CODE") || branchCode) === state.branchCode
                         ? state.branchName : ""),
-                WHCode: getValue(parsed, "whouseCode", "whouse_code", "WHOUSE_CODE", "whCode", "WH_CODE"),
-                WHName: getValue(parsed, "whouseName", "whouse_name", "WHOUSE_NAME", "whName", "WH_NAME"),
+                WHCode: getValue(parsed, "whouseCode", "whouse_code", "WHOUSE_CODE", "whCode", "WH_CODE", "WHCode"),
+                WHName: getValue(parsed, "whouseName", "whouse_name", "WHOUSE_NAME", "whName", "WH_NAME", "WHName"),
                 LocCode: getValue(parsed, "locCode", "loc_code", "LOC_CODE", "LocCode"),
                 LocName: getValue(parsed, "locName", "loc_name", "LOC_NAME", "LocName"),
                 particular: getValue(parsed, "particular", "PARTICULAR"),
@@ -952,7 +1013,10 @@ const FGPR = () => {
                 currCode: getValue(parsed, "currCode", "curr_code", "CURR_CODE") || "PHP",
                 currRate: getValue(parsed, "currRate", "curr_rate", "CURR_RATE") || 1,
                 noReprints: getValue(parsed, "noReprints", "no_reprints", "NO_REPRINTS") || "0",
-                detailRows: Array.isArray(dt1) ? dt1.map(normalizeDetailRow) : [],
+                detailRows: Array.isArray(dt1) ? dt1.map((row, index) => normalizeDetailRow(row, index, {
+                    whouseCode: getValue(parsed, "whouseCode", "whouse_code", "WHOUSE_CODE", "whCode", "WH_CODE", "WHCode"),
+                    locCode: getValue(parsed, "locCode", "loc_code", "LOC_CODE", "LocCode"),
+                })) : [],
                 detailRowsGL: Array.isArray(dt2) ? dt2.map(normalizeSummaryRow) : [],
                 isDocNoDisabled: true,
                 isFetchDisabled: true,
@@ -966,7 +1030,8 @@ const FGPR = () => {
     };
 
     const handleActivityOption = async (action) => {
-        if (isFormDisabled && action !== "GenerateGL") return;
+        if (isFormDisabled) return;
+        if (action === "GenerateGL" && !canViewCost) return;
         if (saveInProgressRef.current) return;
 
         if (!String(state.branchCode || "").trim()) {
@@ -1012,11 +1077,18 @@ const FGPR = () => {
                 return;
             }
 
-            /*
-             * Save should NOT auto-generate GL.
-             * The Upsert sproc is the source of validation truth.
-             */
-            const glRowsForSave = Array.isArray(state.detailRowsGL) ? state.detailRowsGL : [];
+            // Cost-restricted users cannot access Generate GL; prepare their entries internally.
+            // Other users keep the existing explicit Generate Entries workflow.
+            let glRowsForSave = Array.isArray(state.detailRowsGL) ? state.detailRowsGL : [];
+            if (!canViewCost) {
+                const generated = await useGenerateGLEntries(endpointDocType, buildPayload([]), { returnValidationError: true });
+                if (generated?.validationError) {
+                    showSprocValidationToast(generated.validationError);
+                    return;
+                }
+                if (!Array.isArray(generated)) return;
+                glRowsForSave = generated.map(normalizeSummaryRow);
+            }
             const payload = buildPayload(glRowsForSave);
 
             /*
@@ -1074,8 +1146,8 @@ const FGPR = () => {
 
             const sprocMessage =
                 error?.response?.data?.errorMsg ||
-                error?.response?.data?.message ||
                 error?.response?.data?.details ||
+                error?.response?.data?.message ||
                 error?.response?.data?.error ||
                 error?.data?.errorMsg ||
                 error?.errorMsg ||
@@ -1163,7 +1235,25 @@ const FGPR = () => {
     };
 
     const handleCopy = () => {
-        updateState({ documentID: "", documentNo: "", documentStatus: "", status: "OPEN" });
+        if (!canCopyTransaction) return;
+        const copyStamp = Date.now();
+        const clearReferences = (row, index, prefix) => {
+            const copied = { ...row };
+            for (const key of ["woId", "wo_id", "WO_ID", "woNo", "wo_no", "WO_NO",
+                "woBranchCode", "sourceWOId", "sourceWoId", "sourceWOLineNo",
+                "groupId", "group_id", "GROUP_ID", "fgprId", "fgpr_id", "FGPR_ID"])
+                delete copied[key];
+            return { ...copied, id: `${prefix}-copy-${copyStamp}-${index}`, groupId: "" };
+        };
+        updateState({
+            documentID: "", documentNo: "", documentStatus: "", status: "OPEN",
+            woNo: "", woId: "", woBranchCode: "", refNo: "", isOpenReferenceWO: false,
+            hasRetrievedTransaction: false, documentCancelled: "", isViewDocument: false,
+            noReprints: "0",
+            detailRows: state.detailRows.map((row, index) => clearReferences(row, index, "detail")),
+            detailRowsGL: state.detailRowsGL.map((row, index) => clearReferences(row, index, "gl")),
+        });
+        setShowTypeDropdown(false);
     };
 
     const handleAttach = () => {
@@ -1184,13 +1274,18 @@ const FGPR = () => {
     };
 
     const addDetailRow = (index = null) => {
-        if (isFormDisabled || state.isOpenReferenceWO) return;
+        if (isFormDisabled) return;
+        const woItem = hasWOReference ? state.detailRows[0] : null;
+        if (hasWOReference && !woItem) return;
         const next = normalizeDetailRow(
             {
+                ...(woItem ? { itemCode: woItem.itemCode, itemName: woItem.itemName,
+                    uomCode: woItem.uomCode, categCode: woItem.categCode, acctCode: woItem.acctCode,
+                    rcCode: woItem.rcCode, sltypeCode: woItem.sltypeCode, slCode: woItem.slCode,
+                    unitCost: woItem.unitCost } : { unitCost: 0 }),
                 whouseCode: state.WHCode,
                 locCode: state.LocCode,
                 quantity: 0,
-                unitCost: 0,
                 amount: 0,
             },
             state.detailRows.length,
@@ -1204,7 +1299,12 @@ const FGPR = () => {
     };
 
     const handleAddRowClick = () => {
-        if (isFormDisabled || state.isOpenReferenceWO) return;
+        if (isFormDisabled) return;
+        if (hasWOReference) {
+            setShowTypeDropdown(false);
+            addDetailRow();
+            return;
+        }
         setShowTypeDropdown((prev) => !prev);
     };
 
@@ -1218,8 +1318,13 @@ const FGPR = () => {
         });
     };
 
-    const handleOpenWOReferenceLookup = () => {
-        if (isFormDisabled || hasItemDetails) return;
+    const handleOpenWOReferenceLookup = async () => {
+        if (isFormDisabled || state.documentID) return;
+        if (hasItemDetails) {
+            const result = await confirmLookupChange("Select Work Order?",
+                "Selecting another Work Order will replace the current item details.", "Continue", "Cancel");
+            if (!result?.isConfirmed) return;
+        }
 
         if (!state.branchCode) {
             Swal.fire({
@@ -1242,7 +1347,7 @@ const FGPR = () => {
     };
 
     const addSummaryRow = (index = null) => {
-        if (isFormDisabled) return;
+        if (isFormDisabled || !canViewCost) return;
         const next = normalizeSummaryRow({ particular: state.particular }, state.detailRowsGL.length);
         const rows = [...state.detailRowsGL];
         if (index === null || index === undefined) rows.push(next);
@@ -1251,13 +1356,14 @@ const FGPR = () => {
     };
 
     const deleteSummaryRow = (index) => {
-        if (isFormDisabled) return;
+        if (isFormDisabled || !canViewCost) return;
         const rows = state.detailRowsGL.filter((_, i) => i !== index)
             .map((row, i) => ({ ...row, lineNo: String(i + 1) }));
         updateState({ detailRowsGL: rows });
     };
 
     const updateDetailRow = (index, field, value, extra = {}) => {
+        if (isFormDisabled || (hasWOReference && ["itemCode", "itemName", "uomCode", "unitCost"].includes(field))) return;
         if (["itemAmount", "amount"].includes(field)) return;
 
         const rows = [...state.detailRows];
@@ -1276,6 +1382,7 @@ const FGPR = () => {
     };
 
     const updateSummaryRow = (index, field, value, extra = {}) => {
+        if (isFormDisabled || !canViewCost) return;
         const rows = [...state.detailRowsGL];
         rows[index] = { ...rows[index], [field]: value, ...extra };
         updateState({ detailRowsGL: rows });
@@ -1424,6 +1531,28 @@ const FGPR = () => {
         }));
     };
 
+    const applyFirstDetailValue = async (index, field, value, extra = {}) => {
+        if (isFormDisabled || index === null || index === undefined) return;
+        if (index !== 0 || state.detailRows.length < 2) {
+            updateDetailRow(index, field, value, extra);
+            return;
+        }
+        if (field !== "lotNo" && state.detailRows[index]?.[field] === value) {
+            updateDetailRow(index, field, value, extra);
+            return;
+        }
+        const label = { lotNo: "Lot No.", qstatCode: "Quality Status", whouseCode: "Warehouse", locCode: "Location" }[field];
+        const result = await confirmLookupChange(`Apply ${label}?`,
+            `Apply the first record's ${label} to the other item details?`, "Yes, apply", "No");
+        // No updates the first record only; dismissing the dialog does not propagate.
+        setState((prev) => ({ ...prev, detailRows: prev.detailRows.map((item, rowIndex) => {
+            if (rowIndex !== index && !result?.isConfirmed) return item;
+            const changedWarehouse = field === "whouseCode" && (item.whouseCode || prev.WHCode) !== value;
+            return { ...item, [field]: value, ...extra,
+                ...(changedWarehouse ? { locCode: "", locName: "" } : {}) };
+        }) }));
+    };
+
     const handleCloseWarehouseLookup = async (row) => {
         if (lookupConfirmationRef.current) return;
         const source = state.lookupSource;
@@ -1437,7 +1566,7 @@ const FGPR = () => {
 
         if (source === "detailWh" && index !== null) {
             const currentWarehouse = state.detailRows[index]?.whouseCode || state.WHCode;
-            updateDetailRow(index, "whouseCode", whCode, {
+            await applyFirstDetailValue(index, "whouseCode", whCode, {
                 whouseName: whName,
                 ...(currentWarehouse !== whCode ? { locCode: "", locName: "" } : {}),
             });
@@ -1458,13 +1587,17 @@ const FGPR = () => {
         if (!locCode) return;
 
         if (source === "detailLoc" && index !== null) {
-            updateDetailRow(index, "locCode", locCode, { locName });
+            await applyFirstDetailValue(index, "locCode", locCode, { locName, whouseCode: state.selectedWH || state.detailRows[index]?.whouseCode || state.WHCode });
         } else {
             await applyHeaderLocationToDetails(locCode, locName);
         }
     };
 
     const handleCloseItemLookup = (payload) => {
+        if (hasWOReference || isFormDisabled) {
+            updateState({ itemLookupOpen: false, selectedRowIndex: null });
+            return;
+        }
         if (!payload) {
             updateState({ itemLookupOpen: false, selectedRowIndex: null });
             return;
@@ -1509,11 +1642,12 @@ const FGPR = () => {
         });
     };
 
-    const handleCloseQStatLookup = (row) => {
-        if (row && state.selectedRowIndex !== null) {
-            updateDetailRow(state.selectedRowIndex, "qstatCode", getValue(row, "qstatCode", "QSTAT_CODE"));
-        }
+    const handleCloseQStatLookup = async (row) => {
+        const index = state.selectedRowIndex;
         updateState({ showQstatModal: false, selectedRowIndex: null });
+        if (row && index !== null) {
+            await applyFirstDetailValue(index, "qstatCode", getValue(row, "qstatCode", "QSTAT_CODE"));
+        }
     };
 
     const handleCloseRCModal = (row) => {
@@ -1532,10 +1666,15 @@ const FGPR = () => {
     };
 
     const handleCloseCOALookup = (row) => {
-        if (row && state.glRowIndex !== null) {
-            updateSummaryRow(state.glRowIndex, "acctCode", getValue(row, "acctCode", "ACCT_CODE"), {
+        if (!isFormDisabled && canViewCost && row && state.glRowIndex !== null) {
+            const code = getValue(row, "acctCode", "ACCT_CODE");
+            const accountChanged = state.detailRowsGL[state.glRowIndex]?.acctCode !== code;
+            updateSummaryRow(state.glRowIndex, "acctCode", code, {
                 acctName: getValue(row, "acctName", "ACCT_NAME"),
+                ...getGLAccountRequirements(row),
+                ...(accountChanged ? { rcCode: "", rcName: "", slCode: "", slName: "", sltypeCode: "" } : {}),
             });
+            setAccountRequirements((prev) => ({ ...prev, [code]: getGLAccountRequirements(row) }));
         }
         updateState({ showCOALookup: false, glRowIndex: null });
     };
@@ -1744,14 +1883,20 @@ const FGPR = () => {
 
         const woNo = getValue(header, "woNo", "WO_NO", "WoNo", "WONo", "wo_no", "worNo", "WOR_NO") || state.woNo;
         const woId = getValue(header, "woId", "wo_id", "WO_ID");
+        const productionWarehouse = getValue(header, "prodWhouseCode", "PROD_WHOUSE_CODE");
+        const productionLocation = productionWarehouse ? getValue(header, "prodLocCode", "PROD_LOC_CODE") : "";
+        const receiptDefaults = {
+            whouseCode: productionWarehouse || state.WHCode,
+            locCode: productionWarehouse ? productionLocation : state.LocCode,
+        };
         const normalizedRows = Array.isArray(rows)
             ? rows.map((row, index) => normalizeDetailRow(
                 {
                     ...row,
-                    whouseCode: getValue(row, "whouseCode", "WHOUSE_CODE", "whCode", "WH_CODE") || state.WHCode,
-                    locCode: getValue(row, "locCode", "LOC_CODE", "LocCode") || state.LocCode,
+                    ...(productionWarehouse ? { whouseCode: productionWarehouse, locCode: productionLocation } : {}),
                 },
                 index,
+                receiptDefaults,
             ))
             : state.detailRows;
 
@@ -1759,6 +1904,12 @@ const FGPR = () => {
             woNo,
             woId,
             woBranchCode,
+            ...(productionWarehouse ? {
+                WHCode: productionWarehouse,
+                WHName: getValue(header, "prodWhouseName", "PROD_WHOUSE_NAME"),
+                LocCode: productionLocation,
+                LocName: getValue(header, "prodLocName", "PROD_LOC_NAME"),
+            } : {}),
             detailRowsGL: [],
             isOpenReferenceWO: true,
             particular: getValue(header, "remarks", "particular", "PARTICULAR") || state.particular,
@@ -1971,6 +2122,8 @@ const FGPR = () => {
             readOnly={options.readOnly || isFormDisabled}
             disabled={options.disabled || isFormDisabled}
             onChange={(e) => onChange(e.target.value)}
+            onFocus={options.onFocus}
+            onBlur={options.onBlur}
         />
     );
 
@@ -1988,9 +2141,8 @@ const FGPR = () => {
                     return;
                 }
 
-                setTimeout(() => {
-                    e.currentTarget.select();
-                }, 0);
+                const input = e.currentTarget;
+                setTimeout(() => input?.select(), 0);
             }}
             onChange={(e) => onChange(e.target.value.replace(/[^0-9.-]/g, ""))}
             onBlur={(e) => onChange(amountValue(e.target.value, decimal))}
@@ -2006,20 +2158,20 @@ const FGPR = () => {
         </span>
     );
 
-    const lookupCell = (value, onLookup, onChange = null) => (
+    const lookupCell = (value, onLookup, onChange = null, enabled = true) => (
         <div className="relative flex items-center">
             <input
                 type="text"
-                className="w-full global-tran-td-inputclass-ui pr-7"
+                className="w-full global-tran-td-inputclass-ui text-center pr-6"
                 value={value || ""}
                 readOnly={!onChange || isFormDisabled}
                 disabled={isFormDisabled}
                 onChange={(e) => onChange?.(e.target.value)}
             />
-            {!isFormDisabled && (
+            {!isFormDisabled && enabled && (
                 <FontAwesomeIcon
                     icon={faMagnifyingGlass}
-                    className="absolute right-2 cursor-pointer text-blue-600 hover:text-blue-900"
+                    className="absolute right-2 text-blue-600 text-lg cursor-pointer hover:text-blue-900"
                     onClick={onLookup}
                 />
             )}
@@ -2043,16 +2195,26 @@ const FGPR = () => {
 
         const renderers = {
             lineNo: () => <span>{index + 1}</span>,
-            itemCode: () => lookupCell(row.itemCode, () => openDetailLookup("detailItem", "itemLookupOpen")),
-            itemName: () => textInput(row.itemName, (v) => updateDetailRow(index, "itemName", v)),
-            uomCode: () => textInput(row.uomCode, (v) => updateDetailRow(index, "uomCode", v)),
+            itemCode: () => hasWOReference
+                ? <input type="text" className="w-full global-tran-td-inputclass-ui" value={row.itemCode || ""} readOnly disabled />
+                : lookupCell(row.itemCode, () => openDetailLookup("detailItem", "itemLookupOpen")),
+            itemName: () => textInput(row.itemName, (v) => updateDetailRow(index, "itemName", v), { readOnly: hasWOReference }),
+            uomCode: () => textInput(row.uomCode, (v) => updateDetailRow(index, "uomCode", v), { readOnly: hasWOReference }),
             quantity: () => numberInput(row.quantity, (v) => updateDetailRow(index, "quantity", v), 6),
-            unitCost: () => numberInput(row.unitCost, (v) => updateDetailRow(index, "unitCost", v), 6),
+            unitCost: () => hasWOReference
+                ? <input type="text" className="w-full global-tran-td-inputclass-ui text-right" value={row.unitCost || ""} readOnly disabled />
+                : numberInput(row.unitCost, (v) => updateDetailRow(index, "unitCost", v), 6),
             itemAmount: () => readOnlyNumberInput(row.itemAmount ?? row.amount, 2),
             amount: () => readOnlyNumberInput(row.itemAmount ?? row.amount, 2),
             totalAmount: () => readOnlyNumberInput(row.itemAmount ?? row.amount ?? row.totalAmount, 2),
             categCode: () => textInput(row.categCode, (v) => updateDetailRow(index, "categCode", v), { readOnly: true }),
-            lotNo: () => textInput(row.lotNo, (v) => updateDetailRow(index, "lotNo", v)),
+            lotNo: () => textInput(row.lotNo, (v) => updateDetailRow(index, "lotNo", v), {
+                onFocus: (event) => { event.currentTarget.dataset.originalValue = row.lotNo || ""; },
+                onBlur: (event) => {
+                    if (event.currentTarget.dataset.originalValue !== event.currentTarget.value)
+                        applyFirstDetailValue(index, "lotNo", event.currentTarget.value);
+                },
+            }),
             bbDate: () => (
                 <input
                     type="date"
@@ -2107,9 +2269,9 @@ const FGPR = () => {
         const renderers = {
             lineNo: () => <span>{index + 1}</span>,
             acctCode: () => lookupCell(row.acctCode, () => updateState({ glRowIndex: index, showCOALookup: true })),
-            rcCode: () => lookupCell(row.rcCode, () => updateState({ glRowIndex: index, lookupSource: "summaryRc", showRCLookup: true })),
-            sltypeCode: () => textInput(row.sltypeCode, (v) => updateSummaryRow(index, "sltypeCode", v)),
-            slCode: () => lookupCell(row.slCode, () => updateState({ glRowIndex: index, lookupSource: "summarySl", showSLLookup: true })),
+            rcCode: () => lookupCell(row.rcCode, () => updateState({ glRowIndex: index, lookupSource: "summaryRc", showRCLookup: true }), null, glRequires(row, "requiresRC")),
+            sltypeCode: () => textInput(row.sltypeCode, (v) => updateSummaryRow(index, "sltypeCode", v), { readOnly: !glRequires(row, "requiresSL") }),
+            slCode: () => lookupCell(row.slCode, () => updateState({ glRowIndex: index, lookupSource: "summarySl", showSLLookup: true }), null, glRequires(row, "requiresSL")),
             particular: () => textInput(row.particular, (v) => updateSummaryRow(index, "particular", v)),
             vatCode: () => lookupCell(row.vatCode, () => updateState({ glRowIndex: index, showVATLookup: true })),
             vatDesc: () => textInput(row.vatDesc, (v) => updateSummaryRow(index, "vatDesc", v), { readOnly: true }),
@@ -2160,6 +2322,7 @@ const FGPR = () => {
 
             <div className="global-tran-headerToolbar-ui">
                 <Header
+                    showBIRForm={false}
                     docType={docType}
                     pdfLink={pdfLink}
                     videoLink={videoLink}
@@ -2171,6 +2334,7 @@ const FGPR = () => {
                     onPost={handlePost}
                     onCancel={handleCancel}
                     onCopy={handleCopy}
+                    isCopyDisabled={!canCopyTransaction}
                     onAttach={handleAttach}
                     activeTopTab={state.topTab}
                     showActions={state.topTab === "details"}
@@ -2212,6 +2376,7 @@ const FGPR = () => {
                             Basic Information
                         </button>
 
+                        {canViewCost && (
                         <button
                             type="button"
                             onClick={() => updateState({ showStockCard: true })}
@@ -2221,6 +2386,7 @@ const FGPR = () => {
                             <FontAwesomeIcon icon={faBoxesStacked} />
                             FG Stock Card
                         </button>
+                        )}
                     </div>
 
                     {state.activeTab === "basic" && (
@@ -2273,16 +2439,18 @@ const FGPR = () => {
                                     <FieldRenderer
                                         id="woNo"
                                         label="WO No."
-                                        type="text"
+                                        type="lookup"
                                         value={state.woNo || ""}
                                         readOnly
-                                        disabled
+                                        disabled={isFormDisabled || Boolean(state.documentID)}
+                                        lookupDisabled={isFormDisabled || Boolean(state.documentID)}
+                                        onLookup={handleOpenWOReferenceLookup}
                                     />
                                     <FieldRenderer
                                         id="WHCode"
                                         label="Warehouse"
                                         type="lookup"
-                                        value={state.WHCode || ""}
+                                        value={[state.WHCode, state.WHName].filter(Boolean).join(" - ")}
                                         readOnly
                                         required
                                         disabled={isFormDisabled}
@@ -2293,7 +2461,7 @@ const FGPR = () => {
                                         id="LocCode"
                                         label="Location"
                                         type="lookup"
-                                        value={state.LocCode || ""}
+                                        value={[state.LocCode, state.LocName].filter(Boolean).join(" - ")}
                                         readOnly
                                         required
                                         disabled={isFormDisabled}
@@ -2357,7 +2525,7 @@ const FGPR = () => {
 
                                 <div className="global-tran-table-main-div-ui">
                                     <div className="global-tran-table-main-sub-div-ui">
-                                        <table className="min-w-full border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 [&_td]:border-t-0 [&_td]:border-l-0 [&_td]:border-r [&_td]:border-b [&_td]:border-slate-200 [&_tr>td:first-child]:border-l">
+                                        <table style={{ width: "max-content", minWidth: "100%", tableLayout: "fixed" }} className="border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 [&_td]:border-t-0 [&_td]:border-l-0 [&_td]:border-r [&_td]:border-b [&_td]:border-slate-200 [&_tr>td:first-child]:border-l">
                                             <thead className="global-tran-thead-div-ui">
                                                 <tr>
                                                     {orderedDetailColumns.map((column) =>
@@ -2376,17 +2544,7 @@ const FGPR = () => {
                                                 </tr>
                                             </thead>
                                             <tbody className="relative">
-                                                {state.detailRows.length === 0 ? (
-                                                    <tr>
-                                                        <td
-                                                            className="global-tran-td-ui text-center text-gray-500"
-                                                            colSpan={orderedDetailColumns.length + 1}
-                                                        >
-                                                            No item details yet.
-                                                        </td>
-                                                    </tr>
-                                                ) : (
-                                                    sortedDetailRows.map(({ row, originalIndex }) => (
+                                                {sortedDetailRows.map(({ row, originalIndex }) => (
                                                         <tr key={row.id || originalIndex} className="global-tran-tr-ui">
                                                             {orderedDetailColumns.map((column) => renderDetailCell(column, row, originalIndex))}
                                                             {!isFormDisabled && (
@@ -2395,7 +2553,7 @@ const FGPR = () => {
                                                                     style={transactionActionsCellStyle}
                                                                 >
                                                                     <div className="flex items-center justify-center gap-1">
-                                                                        {!state.isOpenReferenceWO && (
+                                                                        {!hasWOReference && (
                                                                             <button
                                                                                 type="button"
                                                                                 className="global-tran-td-button-add-ui"
@@ -2412,14 +2570,13 @@ const FGPR = () => {
                                                                             onClick={() => deleteDetailRow(originalIndex)}
                                                                             disabled={isFormDisabled}
                                                                         >
-                                                                            <FontAwesomeIcon icon={faMinus} />
+                                                                            <FontAwesomeIcon icon={faTrashAlt} />
                                                                         </button>
                                                                     </div>
                                                                 </td>
                                                             )}
                                                         </tr>
-                                                    ))
-                                                )}
+                                                    ))}
                                             </tbody>
                                         </table>
                                         {renderDetailHeaderContextMenu()}
@@ -2429,7 +2586,7 @@ const FGPR = () => {
                                 <div className="global-tran-tab-footer-main-div-ui">
                                     <div className="global-tran-tab-footer-button-div-ui">
                                         <div className="relative inline-block">
-                                            {showTypeDropdown && !state.isOpenReferenceWO && (
+                                            {showTypeDropdown && !hasWOReference && (
                                                 <div className="absolute bottom-[110%] left-0 z-[9999] mb-2 w-[220px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_10px_24px_rgba(15,23,42,0.16)] dark:border-slate-700 dark:bg-slate-800">
                                                     <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-700">
                                                         <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-400 dark:text-slate-500">
@@ -2459,7 +2616,7 @@ const FGPR = () => {
                                                             </span>
                                                         </button>
 
-                                                        {!hasItemDetails && (
+                                                        {!hasItemDetails && !hasWOReference && (
                                                             <>
                                                                 <div className="my-1.5 border-t border-slate-100 dark:border-slate-700" />
 
@@ -2493,8 +2650,8 @@ const FGPR = () => {
                                                 type="button"
                                                 onClick={handleAddRowClick}
                                                 className="global-tran-tab-footer-button-add-ui"
-                                                disabled={isFormDisabled || state.isOpenReferenceWO}
-                                                style={{ visibility: (isFormDisabled || state.isOpenReferenceWO) ? "hidden" : "visible" }}
+                                                disabled={isFormDisabled}
+                                                style={{ visibility: isFormDisabled ? "hidden" : "visible" }}
                                             >
                                                 <FontAwesomeIcon icon={faPlus} className="mr-2" />
                                                 Add
@@ -2502,15 +2659,18 @@ const FGPR = () => {
                                         </div>
                                     </div>
 
+                                    {canViewCost && (
                                     <div className="global-tran-tab-footer-total-main-div-ui">
                                         <div className="global-tran-tab-footer-total-div-ui">
                                             <label className="global-tran-tab-footer-total-label-ui">Total Net Amount:</label>
                                             <label className="global-tran-tab-footer-total-value-ui">{totals.amount}</label>
                                         </div>
                                     </div>
+                                    )}
                                 </div>
                             </div>
 
+                            {canViewCost && (
                             <div className="global-tran-tab-div-ui mt-4">
                                 <div className="global-tran-tab-nav-ui">
                                     <div className="flex flex-row sm:flex-row">
@@ -2537,7 +2697,7 @@ const FGPR = () => {
 
                                 <div className="global-tran-table-main-div-ui">
                                     <div className="global-tran-table-main-sub-div-ui">
-                                        <table className="min-w-full border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 [&_td]:border-t-0 [&_td]:border-l-0 [&_td]:border-r [&_td]:border-b [&_td]:border-slate-200 [&_tr>td:first-child]:border-l">
+                                        <table style={{ width: "max-content", minWidth: "100%", tableLayout: "fixed" }} className="border-separate border-spacing-0 [&_th]:border-b [&_th]:border-slate-200 [&_td]:border-t-0 [&_td]:border-l-0 [&_td]:border-r [&_td]:border-b [&_td]:border-slate-200 [&_tr>td:first-child]:border-l">
                                             <thead className="global-tran-thead-div-ui">
                                                 <tr>
                                                     {orderedSummaryColumns.map((column) =>
@@ -2556,17 +2716,7 @@ const FGPR = () => {
                                                 </tr>
                                             </thead>
                                             <tbody className="relative">
-                                                {state.detailRowsGL.length === 0 ? (
-                                                    <tr>
-                                                        <td
-                                                            className="global-tran-td-ui text-center text-gray-500"
-                                                            colSpan={orderedSummaryColumns.length + 1}
-                                                        >
-                                                            No general ledger entries yet.
-                                                        </td>
-                                                    </tr>
-                                                ) : (
-                                                    sortedSummaryRows.map(({ row, originalIndex }) => (
+                                                {sortedSummaryRows.map(({ row, originalIndex }) => (
                                                         <tr key={row.id || originalIndex} className="global-tran-tr-ui">
                                                             {orderedSummaryColumns.map((column) => renderSummaryCell(column, row, originalIndex))}
                                                             {!isFormDisabled && (
@@ -2590,14 +2740,13 @@ const FGPR = () => {
                                                                             onClick={() => deleteSummaryRow(originalIndex)}
                                                                             disabled={isFormDisabled}
                                                                         >
-                                                                            <FontAwesomeIcon icon={faMinus} />
+                                                                            <FontAwesomeIcon icon={faTrashAlt} />
                                                                         </button>
                                                                     </div>
                                                                 </td>
                                                             )}
                                                         </tr>
-                                                    ))
-                                                )}
+                                                    ))}
                                             </tbody>
                                         </table>
                                         {renderSummaryHeaderContextMenu()}
@@ -2630,6 +2779,7 @@ const FGPR = () => {
                                     </div>
                                 </div>
                             </div>
+                            )}
                         </>
                     )}
 
@@ -2638,10 +2788,11 @@ const FGPR = () => {
 
             <div className={state.topTab === "history" ? "" : "hidden"}>
                 <AllTranHistory
+                    key={`fgpr-history-${canViewCost ? "cost" : "no-cost"}`}
                     showHeader={false}
                     isActive={state.topTab === "history"}
                     endpoint="/getFGPRHistory"
-                    cacheKey={`FGPR:${state.branchCode || ""}:${state.documentNo || ""}`}
+                    cacheKey={`FGPR:${activeUserCode}:${canViewCost ? "cost" : "no-cost"}:${state.branchCode || ""}:${state.documentNo || ""}`}
                     activeTabKey="FGPR_Summary"
                     branchCode={state.branchCode}
                     startDate={null}
@@ -2669,6 +2820,7 @@ const FGPR = () => {
 
             {state.showWOLookup && (
                 <WOLookupModal
+                    showCost={canViewCost}
                     isOpen={state.showWOLookup}
                     branchCode={state.branchCode}
                     whouseCode={state.WHCode}
@@ -2785,7 +2937,7 @@ const FGPR = () => {
                 />
             )}
 
-            {state.showStockCard && (
+            {canViewCost && state.showStockCard && (
                 <SearchStockCard
                     isOpen={state.showStockCard}
                     module="FG"
