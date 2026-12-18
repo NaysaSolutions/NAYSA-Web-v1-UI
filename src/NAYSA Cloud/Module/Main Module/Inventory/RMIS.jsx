@@ -110,27 +110,27 @@ const syncWOIssueQuantity = (row, quantity, parseNumber) => {
 };
 
 const getWOIssueHeaderValues = (workOrder = {}, pickedStock = {}, current = {}) => {
-  const value = (row, ...keys) => keys.map((key) => row?.[key]).find((v) => v !== undefined && v !== null && String(v).trim() !== "") || "";
-  const woRC = value(workOrder, "pickRcCode", "PICK_RC_CODE", "rcCode", "RC_CODE");
-  const rcCode = woRC || value(current, "rcCode") || value(pickedStock, "rcCode", "RC_CODE");
-  const rcName = woRC ? value(workOrder, "pickRcName", "PICK_RC_NAME", "rcName", "RC_NAME") || woRC
-    : rcCode === current.rcCode ? current.rcName || rcCode : value(pickedStock, "rcName", "RC_NAME") || rcCode;
-  const defaultWH = value(workOrder, "pickWhouseCode", "PICK_WHOUSE_CODE");
-  const whCode = value(pickedStock, "warehouseCode", "whouseCode", "whCode", "WHOUSE_CODE") || defaultWH || current.WHcode || "";
-  const whName = value(pickedStock, "warehouseName", "whouseName", "whName", "WHOUSE_NAME") ||
-    (whCode === defaultWH ? value(workOrder, "pickWhouseName", "PICK_WHOUSE_NAME") : "") ||
+  // WO and allocation fields have distinct API contracts. Keep form defaults only when no pick supplies a value.
+  const woRC = workOrder.pickRcCode || workOrder.rcCode;
+  const rcCode = woRC || current.rcCode || pickedStock.rcCode || "";
+  const rcName = woRC ? workOrder.pickRcName || workOrder.rcName || woRC
+    : rcCode === current.rcCode ? current.rcName || rcCode : pickedStock.rcName || rcCode;
+  const defaultWH = workOrder.pickWhouseCode;
+  const whCode = pickedStock.warehouseCode || pickedStock.whouseCode || defaultWH || current.WHcode || "";
+  const whName = pickedStock.warehouseName || pickedStock.whouseName ||
+    (whCode === defaultWH ? workOrder.pickWhouseName : "") ||
     (whCode === current.WHcode ? current.WHname : "") || whCode;
-  const locCode = value(pickedStock, "locationCode", "locCode", "LOC_CODE") ||
-    (whCode === defaultWH ? value(workOrder, "pickLocCode", "PICK_LOC_CODE") : "") ||
+  const locCode = pickedStock.locationCode || pickedStock.locCode ||
+    (whCode === defaultWH ? workOrder.pickLocCode : "") ||
     (whCode === current.WHcode ? current.locCode : "") || "";
-  const locName = value(pickedStock, "locationName", "locName", "LOC_NAME") ||
-    (whCode === defaultWH && locCode === value(workOrder, "pickLocCode", "PICK_LOC_CODE") ? value(workOrder, "pickLocName", "PICK_LOC_NAME") : "") ||
+  const locName = pickedStock.locationName || pickedStock.locName ||
+    (whCode === defaultWH && locCode === workOrder.pickLocCode ? workOrder.pickLocName : "") ||
     (whCode === current.WHcode && locCode === current.locCode ? current.locName : "") || locCode;
-  const reqRcCode = value(workOrder, "reqRcCode", "REQ_RC_CODE") || (woRC ? rcCode : current.reqRcCode || rcCode);
-  const reqRcName = value(workOrder, "reqRcName", "REQ_RC_NAME") ||
+  const reqRcCode = workOrder.reqRcCode || (woRC ? rcCode : current.reqRcCode || rcCode);
+  const reqRcName = workOrder.reqRcName ||
     (reqRcCode === rcCode ? rcName : reqRcCode === current.reqRcCode ? current.reqRcName || reqRcCode : reqRcCode);
   return { rcCode, rcName, reqRcCode, reqRcName, WHcode: whCode, WHname: whName, locCode, locName,
-    remarks: value(workOrder, "remarks", "REMARKS", "particular", "PARTICULAR") || current.remarks || "" };
+    remarks: workOrder.remarks || current.remarks || "" };
 };
 
 /* =========================================================
@@ -150,14 +150,14 @@ const numberOf = value => Number(String(value ?? 0).replace(/,/g, "")) || 0;
 const sourceLineOf = row => {
   const nested = row?.woIssueItems?.[0];
   const explicit = row?.sourceWOLineNo ?? row?.sourceLineNo ?? nested?.sourceWOLineNo;
-  const group = String(row?.groupId || row?.group_id || "");
+  const group = String(row?.groupId || "");
   const parsed = group.match(/^WO_LINE:(\d+)(?::|$)/i);
   const line = numberOf(explicit || parsed?.[1] || (/^\d+$/.test(group) ? group : 0));
   return line > 0 ? line : null;
 };
 const requirementKey = row => {
   const line = sourceLineOf(row);
-  const code = String(row?.itemCode || row?.item_code || "").trim().toUpperCase();
+  const code = String(row?.itemCode || "").trim().toUpperCase();
   return line && code ? `${line}:${code}` : "";
 };
 
@@ -199,7 +199,7 @@ const restoreDeletedWORequirement = ({ deletedRow, remainingRows = [], lookupIte
 const RMIS = () => {
   const loadedFromUrlRef = useRef(false);
   const detailRowsGLRef = useRef([]);
-  const categoryAccountCacheRef = useRef({});
+
   const { user } = useAuth();
 
   const navigate = useNavigate();
@@ -214,7 +214,6 @@ useEffect(() => {
 }, [location.search]);
 
   const isViewDocumentUrl = isViewDocument;
-  
 
   const { resetFlag } = useReset();
 
@@ -257,8 +256,8 @@ useEffect(() => {
       rr_date: new Date().toISOString().split("T")[0], // PR Date
     },
 
-    branchCode: currentUserRow?.branchCode||"",
-    branchName: currentUserRow?.branchName||"",
+    branchCode: currentUserRow?.branchCode || "",
+    branchName: currentUserRow?.branchName || "",
 
     // Responsibility Center / Requesting Dept
     // Responsibility Center / Requesting Dept
@@ -301,7 +300,7 @@ useEffect(() => {
     poCancelled: "",
     poNo: "",
     payTerm: "",
-    userCode: user?.USER_CODE || user?.userCode,
+    userCode: user?.USER_CODE,
     selectedPOStatus: "",
     // Warehouse / Location header values
     WHcode: "",
@@ -595,8 +594,8 @@ useEffect(() => {
 
     updateState({
       header: { rr_date: today },
-      branchCode: currentUserRow?.branchCode||"",
-      branchName: currentUserRow?.branchName||"",
+      branchCode: currentUserRow?.branchCode || "",
+      branchName: currentUserRow?.branchName || "",
       cutoffCode: "",
       tranType: "REG",
       woNo: "",
@@ -741,15 +740,6 @@ useEffect(() => {
   };
 
   const handleCloseAccountModal = async (selectedAccount) => {
-    console.log("🟦 COA MODAL CLOSED");
-    console.log(
-      "🟦 source:",
-      accountModalSource,
-      " rowIndex:",
-      selectedRowIndex,
-    );
-    console.log("🟦 selectedAccount:", selectedAccount);
-
     // always close modal
     if (
       !selectedAccount ||
@@ -768,8 +758,6 @@ useEffect(() => {
     const acctName = selectedAccount?.acctName ?? "";
 
     if (accountModalSource === "drAcct") {
-      console.log("✅ DR ACCT SELECTED:", { acctCode, acctName });
-
       const rows = [...(state.detailRows || [])];
       const row = { ...(rows[selectedRowIndex] || {}) };
 
@@ -908,55 +896,8 @@ useEffect(() => {
       : dateValue.toISOString().split("T")[0];
   };
 
-  const parseRetrievedArray = (value) => {
-    if (Array.isArray(value)) return value;
-    if (!value) return [];
+  const parseRetrievedArray = (value) => Array.isArray(value) ? value : [];
 
-    if (typeof value === "string") {
-      try {
-        const parsedValue = JSON.parse(value);
-        return parseRetrievedArray(parsedValue);
-      } catch {
-        return [];
-      }
-    }
-
-    if (Array.isArray(value?.data)) return value.data;
-    if (Array.isArray(value?.result)) return value.result;
-    if (typeof value?.result === "string") return parseRetrievedArray(value.result);
-
-    return [];
-  };
-
-  const normalizeFetchedTransaction = (value) => {
-    if (!value) return {};
-
-    if (typeof value === "string") {
-      try {
-        return normalizeFetchedTransaction(JSON.parse(value));
-      } catch {
-        return {};
-      }
-    }
-
-    if (Array.isArray(value)) {
-      return normalizeFetchedTransaction(value[0]);
-    }
-
-    if (typeof value?.result === "string") {
-      return normalizeFetchedTransaction(value.result);
-    }
-
-    if (Array.isArray(value?.result)) {
-      return normalizeFetchedTransaction(value.result[0]);
-    }
-
-    if (Array.isArray(value?.data)) {
-      return normalizeFetchedTransaction(value.data[0]);
-    }
-
-    return value;
-  };
 
   const getFirstValue = (...values) => {
     for (const value of values) {
@@ -998,12 +939,7 @@ useEffect(() => {
 
     try {
       const rawData = await useFetchTranData(rmisNo, branchCode, docType, "rmisNo", direction);
-      const data = normalizeFetchedTransaction(rawData);
-
-      console.log("✅ RMIS Retrieved Data:", data);
-      console.log("✅ RMIS Retrieved DT1:", parseRetrievedArray(data.dt1));
-      console.log("✅ RMIS Retrieved DT2:", parseRetrievedArray(data.dt2));
-
+      const data = rawData || {};
       if (!data?.rmisId && !data?.rmisNo) {
         Swal.fire({
           icon: "info",
@@ -1013,79 +949,79 @@ useEffect(() => {
         return resetState();
       }
 
-      const rmisDateForHeader = formatDateOnly(data.rmisDate || data.rmis_date || data.documentDate) || new Date().toISOString().split("T")[0];
+      const rmisDateForHeader = formatDateOnly(data.rmisDate) || new Date().toISOString().split("T")[0];
       const dt1 = parseRetrievedArray(data.dt1);
       const dt2 = parseRetrievedArray(data.dt2);
 
       const retrievedDetailRows = dt1.map((item, index) => {
-        const itemAmountValue = item.itemAmount ?? item.item_amount ?? item.amount ?? 0;
-        const qtyValue = item.quantity ?? item.qtyIssued ?? 0;
-        const qtyHandValue = item.qtyHand ?? item.qty_hand ?? item.qtyOnHand ?? qtyValue ?? 0;
+        const itemAmountValue = item.itemAmount ?? 0;
+        const qtyValue = item.quantity ?? 0;
+        const qtyHandValue = item.qtyHand ?? qtyValue;
 
         return {
           ...item,
-          lnNo: item.lnNo ?? item.lineNo ?? item.line_no ?? index + 1,
-          itemCode: item.itemCode || item.item_code || "",
-          itemName: item.itemName || item.itemDesc || item.item_name || "",
-          categCode: item.categCode || item.categ_code || "",
-          uomCode: item.uomCode || item.uom_code || "",
+          lnNo: item.lnNo ?? index + 1,
+          itemCode: item.itemCode || "",
+          itemName: item.itemName || "",
+          categCode: item.categCode || "",
+          uomCode: item.uomCode || "",
           quantity: formatNumber(qtyValue, 6),
-          unitCost: formatNumber(item.unitCost ?? item.unit_cost ?? 0, 6),
+          unitCost: formatNumber(item.unitCost ?? 0, 6),
           amount: formatNumber(itemAmountValue, 2),
           itemAmount: formatNumber(itemAmountValue, 2),
-          lotNo: item.lotNo || item.lot_no || "",
-          qstatCode: item.qstatCode || item.qsCode || item.qstat_code || item.itemStat || "",
-          itemStat: item.itemStat || item.qstatCode || item.qsCode || item.qstat_code || "",
-          bbDate: formatDateOnly(item.bbDate || item.bb_date),
+          lotNo: item.lotNo || "",
+          qstatCode: item.qstatCode || "",
+          itemStat: item.qstatCode || "",
+          bbDate: formatDateOnly(item.bbDate),
           qtyHand: formatNumber(qtyHandValue, 6),
           qtyOnHand: formatNumber(qtyHandValue, 6),
-          whouseCode: getFirstValue(item.whouseCode, item.whCode, item.whouse_code, item.WHCode, data.whCode, data.whouseCode),
-          whouseName: getFirstValue(item.whouseName, item.whName, item.whouse_name, item.WHName, data.whName, data.whouseName, data.whCode, data.whouseCode),
-          locCode: getFirstValue(item.locCode, item.LocCode, item.loc_code, data.locCode, data.LocCode),
-          locName: getFirstValue(item.locName, item.LocName, item.loc_name, data.locName, data.LocName, data.locCode, data.LocCode),
-          acctCode: getFirstValue(item.acctCode, item.acct_code, item.drAcctCode),
-          drAcctCode: getFirstValue(item.drAcctCode, item.acctCode, item.acct_code),
-          drAcctName: getFirstValue(item.drAcctName, item.acctName, item.acct_name),
-          rcCode: getFirstValue(item.rcCode, item.rc_code, data.rcCode, data.reqRcCode),
-          slTypeCode: item.slTypeCode || item.sltypeCode || item.sltype_code || "",
-          sltypeCode: item.sltypeCode || item.slTypeCode || item.sltype_code || "",
-          slCode: item.slCode || item.sl_code || "",
-          groupId: item.groupId || item.group_id || "",
-          sourceWOLineNo: item.sourceWOLineNo || String(item.groupId || item.group_id || "").split(":")[1] || "",
+          whouseCode: item.whouseCode || "",
+          whouseName: item.whouseName || item.whouseCode || "",
+          locCode: item.locCode || "",
+          locName: item.locName || item.locCode || "",
+          acctCode: item.acctCode || "",
+          drAcctCode: item.acctCode || "",
+          drAcctName: "",
+          rcCode: item.rcCode || "",
+          slTypeCode: item.slTypeCode || "",
+          sltypeCode: item.slTypeCode || "",
+          slCode: item.slCode || "",
+          groupId: item.groupId || "",
+          sourceWOLineNo: item.sourceWOLineNo || String(item.groupId || "").split(":")[1] || "",
           pickingAllocations: parseRetrievedArray(item.pickingAllocations),
-          uniqueKey: item.uniqueKey || item.unique_key || "",
+          uniqueKey: item.uniqueKey || "",
           operation: item.operation || "S",
-          oldValue: item.oldValue || item.old_value || "",
+          oldValue: item.oldValue || "",
         };
       });
 
       const formattedGLRows = dt2.map((glRow, index) => ({
         ...glRow,
         id: glRow.id || index + 1,
-        recNo: glRow.recNo || glRow.rec_no || String(index + 1),
-        acctCode: glRow.acctCode || glRow.acct_code || "",
-        acctName: glRow.acctName || glRow.acct_name || "",
-        rcCode: glRow.rcCode || glRow.rc_code || "",
-        rcName: glRow.rcName || glRow.rc_name || "",
-        sltypeCode: glRow.sltypeCode || glRow.slTypeCode || glRow.sltype_code || "",
-        slTypeCode: glRow.slTypeCode || glRow.sltypeCode || glRow.sltype_code || "",
-        slCode: glRow.slCode || glRow.sl_code || "",
-        slName: glRow.slName || glRow.sl_name || "",
-        particular: glRow.particular || glRow.particulars || "",
-        vatCode: glRow.vatCode || glRow.vat_code || "",
-        vatName: glRow.vatName || glRow.vat_name || "",
-        atcCode: glRow.atcCode || glRow.atc_code || "",
-        atcName: glRow.atcName || glRow.atc_name || "",
+        recNo: glRow.recNo || String(index + 1),
+        acctCode: glRow.acctCode || "",
+        acctName: glRow.acctName || "",
+        rcCode: glRow.rcCode || "",
+        rcName: glRow.rcName || "",
+        sltypeCode: glRow.sltypeCode || "",
+        slTypeCode: glRow.sltypeCode || "",
+        slCode: glRow.slCode || "",
+        slName: glRow.slName || "",
+        particular: glRow.particular || "",
+        vatCode: glRow.vatCode || "",
+        vatName: glRow.vatName || "",
+        atcCode: glRow.atcCode || "",
+        atcName: glRow.atcName || "",
         debit: formatNumber(glRow.debit ?? 0),
         credit: formatNumber(glRow.credit ?? 0),
-        debitFx1: formatNumber(glRow.debitFx1 ?? glRow.debit_fx1 ?? 0),
-        creditFx1: formatNumber(glRow.creditFx1 ?? glRow.credit_fx1 ?? 0),
-        debitFx2: formatNumber(glRow.debitFx2 ?? glRow.debit_fx2 ?? 0),
-        creditFx2: formatNumber(glRow.creditFx2 ?? glRow.credit_fx2 ?? 0),
-        slRefNo: glRow.slRefNo || glRow.slref_no || "",
-        slRefDate: formatDateOnly(glRow.slRefDate || glRow.slref_date),
+        debitFx1: formatNumber(glRow.debitFx1 ?? 0),
+        creditFx1: formatNumber(glRow.creditFx1 ?? 0),
+        debitFx2: formatNumber(glRow.debitFx2 ?? 0),
+        creditFx2: formatNumber(glRow.creditFx2 ?? 0),
+        slRefNo: glRow.slRefNo || "",
+        slRefDate: formatDateOnly(glRow.slRefDate),
         remarks: glRow.remarks || "",
-        dt1Lineno: glRow.dt1Lineno || glRow.dt1LineNo || "",
+        dt1Lineno: glRow.dt1Lineno || "",
       }));
 
       const totalQty = retrievedDetailRows.reduce(
@@ -1094,28 +1030,17 @@ useEffect(() => {
       );
       updateTotalsDisplay(totalQty);
 
-      const retrievedRcCode = getFirstValue(
-        data.rcCode,
-        data.rc_code,
-        data.reqRcCode,
-        data.req_rc_code,
-        retrievedDetailRows.find((row) => row.rcCode)?.rcCode,
-      );
+      const retrievedRcCode = data.rcCode || "";
 
-      const retrievedReqRcCode = getFirstValue(
-        data.reqRcCode,
-        data.req_rc_code,
-        data.requestDeptCode,
-        retrievedRcCode,
-      );
+      const retrievedReqRcCode = data.reqRcCode || "";
 
-      let retrievedRcName = getFirstValue(data.rcName, data.rc_name);
-      let retrievedReqRcName = getFirstValue(data.reqRcName, data.req_rc_name, data.requestDeptName);
+      let retrievedRcName = (data.rcName ?? "");
+      let retrievedReqRcName = "";
 
       if (retrievedRcCode && !retrievedRcName) {
         try {
           const rcRow = await useTopRCRow(retrievedRcCode);
-          retrievedRcName = getFirstValue(rcRow?.rcName, rcRow?.RC_NAME, rcRow?.rc_name, retrievedRcCode);
+          retrievedRcName = getFirstValue(rcRow?.rcName, retrievedRcCode);
         } catch (rcError) {
           console.warn("Unable to fetch RMIS RC name:", rcError);
           retrievedRcName = retrievedRcCode;
@@ -1128,7 +1053,7 @@ useEffect(() => {
         } else {
           try {
             const reqRcRow = await useTopRCRow(retrievedReqRcCode);
-            retrievedReqRcName = getFirstValue(reqRcRow?.rcName, reqRcRow?.RC_NAME, reqRcRow?.rc_name, retrievedReqRcCode);
+            retrievedReqRcName = getFirstValue(reqRcRow?.rcName, retrievedReqRcCode);
           } catch (reqRcError) {
             console.warn("Unable to fetch RMIS Requesting Dept name:", reqRcError);
             retrievedReqRcName = retrievedReqRcCode;
@@ -1136,31 +1061,31 @@ useEffect(() => {
         }
       }
 
-      const retrievedWhCode = getFirstValue(data.whCode, data.whouseCode, data.WHCode, data.whouse_code);
-      const retrievedWhName = getFirstValue(data.whName, data.whouseName, data.WHName, data.whouse_name, retrievedWhCode);
-      const retrievedLocCode = getFirstValue(data.locCode, data.LocCode, data.locationCode, data.loc_code);
-      const retrievedLocName = getFirstValue(data.locName, data.LocName, data.locationName, data.loc_name, retrievedLocCode);
+      const retrievedWhCode = data.whCode || "";
+      const retrievedWhName = data.whName || retrievedWhCode;
+      const retrievedLocCode = data.locCode || "";
+      const retrievedLocName = data.locName || retrievedLocCode;
 
       setHeader((prev) => ({ ...prev, rr_date: rmisDateForHeader }));
       updateState({
-        documentStatus: getFirstValue(data.rmisStatus, data.rmis_status),
-        status: getFirstValue(data.docStatus, data.rmisStatus, data.status, "OPEN"),
-        documentID: getFirstValue(data.rmisId, data.rmis_id),
+        documentStatus: (data.rmisStatus ?? ""),
+        status: data.docStatus || "OPEN",
+        documentID: (data.rmisId ?? ""),
         tranType: data.tranType || "REG",
         woNo: data.woNo || "",
         bomCode: data.bomCode || "",
         bomItemCode: data.bomItemCode || "",
         bomItemName: data.bomItemName || "",
         bomUomCode: data.bomUomCode || "",
-        documentNo: getFirstValue(data.rmisNo, data.rmis_no, rmisNo),
-        branchCode: getFirstValue(data.branchCode, data.branch_code, branchCode),
+        documentNo: getFirstValue(data.rmisNo, rmisNo),
+        branchCode: getFirstValue(data.branchCode, branchCode),
         header: { rr_date: rmisDateForHeader },
         rcCode: retrievedRcCode || "",
         rcName: retrievedRcName || retrievedRcCode || "",
         reqRcCode: retrievedReqRcCode || "",
         reqRcName: retrievedReqRcName || retrievedReqRcCode || "",
-        refPoNo1: getFirstValue(data.refDocNo1, data.refNo1),
-        refPrNo2: getFirstValue(data.refDocNo2, data.refNo2),
+        refPoNo1: data.refDocNo1 || "",
+        refPrNo2: data.refDocNo2 || "",
         remarks: data.remarks || "",
         WHcode: retrievedWhCode || "",
         WHname: retrievedWhName || retrievedWhCode || "",
@@ -1186,123 +1111,23 @@ useEffect(() => {
     }
   };
 
-  const pickFirstValue = (...values) => {
-    for (const value of values) {
-      if (value !== undefined && value !== null && String(value).trim() !== "") {
-        return String(value).trim();
-      }
-    }
-    return "";
-  };
 
   const parseLookupResultRows = (response) => {
-    const rawResult = response?.data?.[0]?.result;
-
-    if (typeof rawResult === "string" && rawResult.trim() !== "") {
-      try {
-        const parsed = JSON.parse(rawResult);
-        return Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
-      } catch (error) {
-        console.warn("Unable to parse lookup result JSON:", error);
-      }
-    }
-
-    if (Array.isArray(response?.data)) return response.data;
-    if (response?.data) return [response.data];
-    return [];
+    // Inventory controllers return SQL JSON in data[0].result.
+    const rows = JSON.parse(response?.data?.[0]?.result || "[]");
+    return Array.isArray(rows) ? rows : [];
   };
 
-  const getItemCategoryCode = (item) =>
-    pickFirstValue(
-      item?.categCode,
-      item?.categ_code,
-      item?.CATEG_CODE,
-      item?.rmcategCode,
-      item?.rmCategCode,
-      item?.RMCATEG_CODE,
-      item?.categoryCode,
-      item?.CATEGORY_CODE,
-      item?.itemCategCode,
-      item?.ITEM_CATEG_CODE,
-      item?.rmcategCode,
-      item?.rmCategCode,
-      item?.RMCATEG_CODE,
-    );
+  const getItemCategoryCode = (item = {}) => item.categCode || "";
 
-  const getDefaultDrAccountFromItem = (item) => ({
-    // Default DR Account comes from rm_categ.EXPACCT_CODE based on the selected item's category.
-    // The field remains editable in Raw Material Detail after defaulting.
-    code: pickFirstValue(
-      item?.drAcctCode,
-      item?.DRACCT_CODE,
-      item?.defaultDrAcctCode,
-      item?.DEFAULT_DRACCT_CODE,
-      item?.expAcctCode,
-      item?.expacctCode,
-      item?.EXPACCT_CODE,
-      item?.expacct_code,
-      item?.ExpAcctCode,
-      item?.EXP_ACCT_CODE,
-      item?.expenseAcctCode,
-      item?.EXPENSE_ACCT_CODE,
-      item?.categExpAcctCode,
-      item?.CATEG_EXPACCT_CODE,
-      item?.acctCode,
-      item?.acct_code,
-      item?.ACCT_CODE,
-    ),
-    name: pickFirstValue(
-      item?.drAcctName,
-      item?.DRACCT_NAME,
-      item?.defaultDrAcctName,
-      item?.DEFAULT_DRACCT_NAME,
-      item?.expAcctName,
-      item?.expacctName,
-      item?.EXPACCT_NAME,
-      item?.expacct_name,
-      item?.ExpAcctName,
-      item?.EXP_ACCT_NAME,
-      item?.expenseAcctName,
-      item?.EXPENSE_ACCT_NAME,
-      item?.categExpAcctName,
-      item?.CATEG_EXPACCT_NAME,
-      item?.acctName,
-      item?.acct_name,
-      item?.ACCT_NAME,
-    ),
-  });
-
-  const fetchDefaultDrAccountByCategory = async (categCode) => {
-    const category = String(categCode || "").trim();
-    if (!category) return { code: "", name: "" };
-
-    if (categoryAccountCacheRef.current[category]) {
-      return categoryAccountCacheRef.current[category];
-    }
-
-    try {
-      // Backend should return rm_categ.expacct_code and the COA name for the selected category.
-      // Suggested endpoint payload: { categCode: "OS" }
-      const response = await fetchDataJson("getRMCategoryAccount", { categCode: category, rmcategCode: category });
-      const rows = parseLookupResultRows(response);
-      const row = rows[0] || {};
-      const account = getDefaultDrAccountFromItem(row);
-
-      categoryAccountCacheRef.current[category] = account;
-      return account;
-    } catch (error) {
-      console.warn(`Unable to fetch default DR Account for category ${category}:`, error);
-      return { code: "", name: "" };
-    }
+  const getDefaultDrAccountFromItem = (item = {}) => {
+    // Saved/WO rows supply drAcctCode or acctCode; regular inventory lookup supplies expAcctCode.
+    if (item.drAcctCode || item.acctCode) return { code: item.drAcctCode || item.acctCode, name: item.drAcctName || "" };
+    return { code: item.expAcctCode || "", name: item.expAcctName || "" };
   };
 
-  const resolveDefaultDrAccount = async (item) => {
-    const accountFromLookup = getDefaultDrAccountFromItem(item);
-    if (accountFromLookup.code) return accountFromLookup;
 
-    const categoryCode = getItemCategoryCode(item);
-    return fetchDefaultDrAccountByCategory(categoryCode);
-  };
+  const resolveDefaultDrAccount = (item) => getDefaultDrAccountFromItem(item);
 
   const handleCloseRMLookup = async (selectedItems) => {
     updateState({ rmLookupModalOpen: false });
@@ -1318,7 +1143,7 @@ useEffect(() => {
           : [selectedItems];
 
     const itemsArray = rawRecords.filter(
-      (item) => (parseFormattedNumber(item?.qtyHand ?? item?.qtyOnHand ?? 0) || 0) > 0
+      (item) => (parseFormattedNumber(item?.qtyHand ?? 0) || 0) > 0
     );
 
     if (itemsArray.length === 0) {
@@ -1334,15 +1159,15 @@ useEffect(() => {
 
     const newRows = await Promise.all(
       itemsArray.map(async (item) => {
-        const rawQtyHand = parseFormattedNumber(item?.qtyHand ?? item?.qtyOnHand ?? 0) || 0;
+        const rawQtyHand = parseFormattedNumber(item?.qtyHand ?? 0) || 0;
         const rawUnitCost = parseFormattedNumber(item?.unitCost ?? 0) || 0;
         const defaultDrAccount = await resolveDefaultDrAccount(item);
 
         return {
-          itemCode: item?.itemCode ?? item?.rmCode ?? item?.RM_CODE ?? "",
-          itemName: item?.itemName ?? item?.rmName ?? item?.RM_NAME ?? "",
+          itemCode: item?.itemCode ?? "",
+          itemName: item?.itemName ?? "",
           categCode: getItemCategoryCode(item),
-          uomCode: item?.uomCode ?? item?.uom ?? "",
+          uomCode: item?.uomCode ?? "",
 
           quantity: formatNumber(0, 6),
           unitCost: formatNumber(rawUnitCost, 6),
@@ -1351,10 +1176,10 @@ useEffect(() => {
 
           lotNo: item?.lotNo ?? "",
           bbDate: item?.bbDate ? new Date(item.bbDate).toISOString().split("T")[0] : "",
-          itemStat: item?.qstatCode ?? item?.itemStat ?? "",
+          itemStat: item?.qstatCode ?? "",
 
-          whouseCode: item?.whouseCode ?? item?.whCode ?? state.WHcode ?? "",
-          whouseName: item?.whouseName ?? item?.whName ?? state.WHname ?? "",
+          whouseCode: item?.whouseCode ?? state.WHcode ?? "",
+          whouseName: item?.whouseName ?? state.WHname ?? "",
           locCode: item?.locCode ?? state.locCode ?? "",
           locName: item?.locName ?? state.locName ?? "",
 
@@ -1397,11 +1222,7 @@ useEffect(() => {
   };
 
   const handleCloseDrAcctLookup = (acct) => {
-    console.log("🔍 DR ACCT SELECTED FROM MODAL:", acct);
-
     const rowIndex = state.drAcctRowIndex;
-    console.log("➡️ Target Row Index:", rowIndex);
-
     updateState({
       drAcctLookupOpen: false,
       drAcctRowIndex: null,
@@ -1411,16 +1232,8 @@ useEffect(() => {
 
     const updatedRows = [...state.detailRows];
     const row = { ...updatedRows[rowIndex] };
-
-    // TEMPORARY: log row before update
-    console.log("📌 Row BEFORE update:", row);
-
-    row.drAcctCode = acct?.acctCode ?? acct?.GL_CODE ?? acct?.glCode ?? "";
-    row.drAcctName = acct?.acctName ?? acct?.GL_NAME ?? acct?.glName ?? "";
-
-    // TEMPORARY: log row after update
-    console.log("✅ Row AFTER update:", row);
-
+    row.drAcctCode = acct?.acctCode ?? "";
+    row.drAcctName = acct?.acctName ?? "";
     updatedRows[rowIndex] = row;
     updateState({ detailRows: updatedRows, detailRowsGL: [] });
   };
@@ -1449,7 +1262,7 @@ useEffect(() => {
   };
 
   // ==========================
-  // DETAIL (PR_DT1) HANDLERS
+  // ISSUE DETAIL HANDLERS
   // ==========================
 
   // DR Account double-click handler
@@ -1471,46 +1284,6 @@ useEffect(() => {
       return;
     }
     handleOpenRMLookup();
-  };
-
-  // When user picks FG / MS / RM
-  const handleSelectTypeAndAddRow = () => {
-    const today = header.rr_date || new Date().toISOString().split("T")[0];
-
-    const newRow = {
-      invType: typeCode,
-      groupId: "",
-      poStatus: status || "",
-      itemCode: "",
-      itemName: "",
-      uomCode: "",
-      qtyOnHand: "0.000000",
-      qtyAlloc: "0.000000",
-      qtyNeeded: "0.000000",
-      uomCode2: "",
-      uomQty2: "0.000000",
-      dateNeeded: today,
-      itemSpecs: "",
-      serviceCode: "",
-      serviceName: "",
-      poQty: "0.000000",
-      rrQty: "0.000000",
-
-      // ✅ add these
-      drAcctCode: "",
-      drAcctName: "",
-    };
-
-    const updatedRows = [...detailRows, newRow];
-    updateState({ detailRows: updatedRows });
-
-    const totalQty = updatedRows.reduce(
-      (acc, r) => acc + (parseFormattedNumber(r.quantity ?? r.qtyNeeded ?? 0) || 0),
-      0,
-    );
-    updateTotalsDisplay(totalQty);
-
-    setShowTypeDropdown(false);
   };
 
   const handleTranTypeChange = async (tranType) => {
@@ -1541,7 +1314,7 @@ useEffect(() => {
 
   const handleSelectWOReference = (workOrder) => {
     if (!workOrder || isFormDisabled) return;
-    updateState({ remarks: getFirstValue(workOrder.remarks, workOrder.REMARKS, workOrder.particular, workOrder.PARTICULAR, state.remarks) });
+    updateState({ remarks: getFirstValue(workOrder.remarks, workOrder.particular, state.remarks) });
     const rows = parseRetrievedArray(workOrder?.dt1);
     woRequirementSourceRef.current = { woNo: workOrder.woNo, rows: rows.map(item => ({ ...item, sourceWOLineNo: item.sourceWOLineNo || item.lnNo })) };
     const sameWO = state.woNo === workOrder?.woNo;
@@ -1599,7 +1372,7 @@ useEffect(() => {
       });
     });
     const rows = [
-      ...(state.woNo === workOrder.woNo ? detailRows.filter(row => !sourceLines.has(Number(row.sourceWOLineNo || String(row.groupId || row.group_id || "").match(/^WO_LINE:(\d+)/i)?.[1]))) : []),
+      ...(state.woNo === workOrder.woNo ? detailRows.filter(row => !sourceLines.has(Number(row.sourceWOLineNo || String(row.groupId || "").match(/^WO_LINE:(\d+)/i)?.[1]))) : []),
       ...pickedRows,
     ].map((row, index) => ({ ...row, lnNo: index + 1,
       ...(headerValues.rcCode ? { rcCode: headerValues.rcCode, rcName: headerValues.rcName } : {}) }));
@@ -1648,7 +1421,7 @@ useEffect(() => {
         : response?.data || [];
 
       const balanceRows = (Array.isArray(rawData) ? rawData : []).filter(
-        (item) => (parseFormattedNumber(item?.qtyHand ?? item?.qtyOnHand ?? 0) || 0) > 0
+        (item) => (parseFormattedNumber(item?.qtyHand ?? 0) || 0) > 0
       );
 
       if (balanceRows.length === 0) {
@@ -1939,7 +1712,7 @@ useEffect(() => {
   };
 
   // ==========================
-  // SAVE / UPSERT (PR + DT1)
+  // SAVE / UPSERT (ISSUE SLIP + DETAILS)
   // ==========================
   const handleActivityOption = async (action) => {
     if (isFormDisabled) return;
@@ -1961,39 +1734,39 @@ useEffect(() => {
   (rows || []).map((glRow, index) => ({
     ...glRow,
     id: glRow.id || index + 1,
-    recNo: glRow.recNo || glRow.rec_no || String(index + 1),
+    recNo: glRow.recNo || String(index + 1),
 
-    acctCode: glRow.acctCode || glRow.acct_code || "",
-    acctName: glRow.acctName || glRow.acct_name || "",
+    acctCode: glRow.acctCode || "",
+    acctName: glRow.acctName || "",
 
-    rcCode: glRow.rcCode || glRow.rc_code || "",
-    rcName: glRow.rcName || glRow.rc_name || "",
+    rcCode: glRow.rcCode || "",
+    rcName: glRow.rcName || "",
 
-    sltypeCode: glRow.sltypeCode || glRow.slTypeCode || glRow.sltype_code || "",
-    slTypeCode: glRow.slTypeCode || glRow.sltypeCode || glRow.sltype_code || "",
+    sltypeCode: glRow.sltypeCode || "",
+    slTypeCode: glRow.sltypeCode || "",
 
-    slCode: glRow.slCode || glRow.sl_code || "",
-    slName: glRow.slName || glRow.sl_name || "",
+    slCode: glRow.slCode || "",
+    slName: glRow.slName || "",
 
-    particular: glRow.particular || glRow.particulars || "",
+    particular: glRow.particular || "",
 
-    vatCode: glRow.vatCode || glRow.vat_code || "",
-    vatName: glRow.vatName || glRow.vat_name || "",
+    vatCode: glRow.vatCode || "",
+    vatName: glRow.vatName || "",
 
-    atcCode: glRow.atcCode || glRow.atc_code || "",
-    atcName: glRow.atcName || glRow.atc_name || "",
+    atcCode: glRow.atcCode || "",
+    atcName: glRow.atcName || "",
 
     debit: formatNumber(parseFormattedNumber(glRow.debit ?? 0), 2),
     credit: formatNumber(parseFormattedNumber(glRow.credit ?? 0), 2),
-    debitFx1: formatNumber(parseFormattedNumber(glRow.debitFx1 ?? glRow.debit_fx1 ?? 0), 2),
-    creditFx1: formatNumber(parseFormattedNumber(glRow.creditFx1 ?? glRow.credit_fx1 ?? 0), 2),
-    debitFx2: formatNumber(parseFormattedNumber(glRow.debitFx2 ?? glRow.debit_fx2 ?? 0), 2),
-    creditFx2: formatNumber(parseFormattedNumber(glRow.creditFx2 ?? glRow.credit_fx2 ?? 0), 2),
+    debitFx1: formatNumber(parseFormattedNumber(glRow.debitFx1 ?? 0), 2),
+    creditFx1: formatNumber(parseFormattedNumber(glRow.creditFx1 ?? 0), 2),
+    debitFx2: formatNumber(parseFormattedNumber(glRow.debitFx2 ?? 0), 2),
+    creditFx2: formatNumber(parseFormattedNumber(glRow.creditFx2 ?? 0), 2),
 
-    slRefNo: glRow.slRefNo || glRow.slref_no || "",
-    slRefDate: formatDateForSql(glRow.slRefDate || glRow.slref_date),
+    slRefNo: glRow.slRefNo || "",
+    slRefDate: formatDateForSql(glRow.slRefDate),
     remarks: glRow.remarks || "",
-    dt1Lineno: glRow.dt1Lineno || glRow.dt1LineNo || glRow.dt1_lineno || "",
+    dt1Lineno: glRow.dt1Lineno || "",
   }));
 
     // Same flow as MSRTV:
@@ -2020,7 +1793,7 @@ useEffect(() => {
         attention,
         vendCode,
         vendName,
-        
+
         custCode,
         custName,
 
@@ -2102,8 +1875,8 @@ useEffect(() => {
             acctCode: row.acctCode || row.drAcctCode || "",
             drAcctCode: row.drAcctCode || row.acctCode || "",
             rcCode: row.rcCode || rcCode || "",
-            slTypeCode: row.slTypeCode || row.sltypeCode || "",
-            sltypeCode: row.sltypeCode || row.slTypeCode || "",
+            slTypeCode: row.slTypeCode || "",
+            sltypeCode: row.slTypeCode || "",
             slCode: row.slCode || vendCode || "",
 
             groupId: row.groupId || "",
@@ -2116,11 +1889,10 @@ useEffect(() => {
           recNo: String(index + 1),
           acctCode: entry.acctCode || "",
           rcCode: entry.rcCode || "",
-          sltypeCode: entry.sltypeCode || entry.slTypeCode || "",
-          slTypeCode: entry.slTypeCode || entry.sltypeCode || "",
+          sltypeCode: entry.sltypeCode || "",
+          slTypeCode: entry.sltypeCode || "",
           slCode: entry.slCode || "",
-          particular: entry.particular || entry.particulars || "",
-          particulars: entry.particulars || entry.particular || "",
+          particular: entry.particular || "",
           vatCode: entry.vatCode || "",
           vatName: entry.vatName || "",
           atcCode: entry.atcCode || "",
@@ -2134,8 +1906,8 @@ useEffect(() => {
           slRefNo: entry.slRefNo || "",
           slRefDate: formatDateForSql(entry.slRefDate),
           remarks: entry.remarks || "",
-          dt1LineNo: entry.dt1LineNo || entry.dt1Lineno || entry.dt1_lineno || "",
-          dt1Lineno: entry.dt1Lineno || entry.dt1LineNo || entry.dt1_lineno || "",
+          dt1LineNo: entry.dt1Lineno || "",
+          dt1Lineno: entry.dt1Lineno || "",
         })),
       };
     };
@@ -2175,8 +1947,6 @@ useEffect(() => {
       // Save / upsert.
       if (action === "Upsert") {
         const rmisData = getFormattedPayload(currentGL);
-        console.log("✅ RMIS Payload", rmisData);
-
         const response = await useTransactionUpsert(
           docType,
           rmisData,
@@ -2250,7 +2020,7 @@ useEffect(() => {
   }, [navigate, location.pathname]);
 
   const handleHistoryRowPick = useCallback((row) => {
-    const docNo = row?.docNo || row?.rmis_no || row?.rmisNo;
+    const docNo = row?.docNo || row?.rmisNo;
     const branchCode = row?.branchCode;
     if (!docNo || !branchCode) return;
     fetchTranData(docNo, branchCode);
@@ -2292,19 +2062,7 @@ useEffect(() => {
   const handleCloseCancel = async (confirmation) => {
   if (confirmation && isOpenDocumentStatus(documentStatus) && documentID) {
     const currentUserCode =
-      user?.USER_CODE ||
-      user?.userCode ||
-      state.userCode ||
-      "NSI";
-
-    console.log("RMIS Cancel Payload:", {
-      docType,
-      documentID,
-      userCode: currentUserCode,
-      password: confirmation?.password,
-      reason: confirmation?.reason,
-    });
-
+      user?.USER_CODE || state.userCode || "NSI";
     const result = await useHandleCancel(
       docType,
       documentID,
@@ -2446,8 +2204,8 @@ useEffect(() => {
 
   const handleCloseEmployeeCodeLookup = (selectedSL) => {
     if (selectedSL) {
-      const selectedCode = selectedSL.slCode || selectedSL.sl_code || "";
-      const selectedName = selectedSL.slName || selectedSL.sl_name || "";
+      const selectedCode = selectedSL.slCode || "";
+      const selectedName = selectedSL.slName || "";
 
       updateState({
         vendCode: selectedCode,
@@ -2467,8 +2225,8 @@ useEffect(() => {
   const handleCloseCustModal = (selectedCustomer) => {
     if (selectedCustomer) {
       updateState({
-        custCode: selectedCustomer.custCode || selectedCustomer.customerCode || "",
-        custName: selectedCustomer.custName || selectedCustomer.customerName || "",
+        custCode: selectedCustomer.custCode || "",
+        custName: selectedCustomer.custName || "",
       });
     }
     updateState({ custModalOpen: false });
@@ -2821,11 +2579,9 @@ useEffect(() => {
       lotNo: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("lotNo", { readOnly: rowLocked })}</td>,
       bbDate: () => <td key={columnKey} className="global-tran-td-ui" style={style}><input type="date" id={`bbDate-${index}`} className="w-full global-tran-td-inputclass-ui text-center" value={row.bbDate || ""} readOnly={rowLocked} disabled={rowLocked} onChange={(e) => handleDetailChange(index, "bbDate", e.target.value)} onKeyDown={(e) => handleGridKeyDown(e, "bbDate", { readOnly: rowLocked })} /></td>,
       itemStat: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("itemStat", { readOnly: rowLocked })}</td>,
-      // whouseCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("whouseCode", { readOnly: true, value: row.whouseName ?? row.whName ?? row.whouseCode ?? row.WHname ?? row.WHcode ?? "" })}</td>,
-      // locCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("locCode", { readOnly: true, value: row.locName ?? row.locCode ?? "" })}</td>,
       whouseCode: () => lookupCell(
         "whouseCode",
-        row.whouseName ?? row.whName ?? row.whouseCode ?? row.WHname ?? row.WHcode ?? "",
+        row.whouseName ?? row.whName ?? row.whouseCode ?? row.whCode ?? "",
         () => updateState({ selectedRowIndex: index, warehouseLookupOpen: true, accountModalSource: "whouseCode" }),
       ),
       locCode: () => lookupCell(
@@ -3015,7 +2771,7 @@ useEffect(() => {
 
 
 
-      {/* Page title and subheading */} 
+      {/* Page title and subheading */}
       <div className={`global-tran-header-ui ${isViewDocument ? "max-md:!mt-12 max-md:!pt-2 max-md:!pb-2" : ""}`}>
         <div className={`global-tran-headertext-div-ui ${isViewDocument ? "max-md:!mb-1" : ""}`}>
           <h1 className="global-tran-headertext-ui">{documentTitle}</h1>
@@ -3669,7 +3425,7 @@ useEffect(() => {
           whCode={state.WHcode || ""}
           // filter="ActiveAll"
           source={accountModalSource}
-        
+
           // autoSelectSingle={!accountModalSource && (selectedAJType === "BB" || selectedAJType === "IG")}
         />
       )}

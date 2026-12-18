@@ -110,27 +110,27 @@ const syncWOIssueQuantity = (row, quantity, parseNumber) => {
 };
 
 const getWOIssueHeaderValues = (workOrder = {}, pickedStock = {}, current = {}) => {
-  const value = (row, ...keys) => keys.map((key) => row?.[key]).find((v) => v !== undefined && v !== null && String(v).trim() !== "") || "";
-  const woRC = value(workOrder, "pickRcCode", "PICK_RC_CODE", "rcCode", "RC_CODE");
-  const rcCode = woRC || value(current, "rcCode") || value(pickedStock, "rcCode", "RC_CODE");
-  const rcName = woRC ? value(workOrder, "pickRcName", "PICK_RC_NAME", "rcName", "RC_NAME") || woRC
-    : rcCode === current.rcCode ? current.rcName || rcCode : value(pickedStock, "rcName", "RC_NAME") || rcCode;
-  const defaultWH = value(workOrder, "pickWhouseCode", "PICK_WHOUSE_CODE");
-  const whCode = value(pickedStock, "warehouseCode", "whouseCode", "whCode", "WHOUSE_CODE") || defaultWH || current.WHcode || "";
-  const whName = value(pickedStock, "warehouseName", "whouseName", "whName", "WHOUSE_NAME") ||
-    (whCode === defaultWH ? value(workOrder, "pickWhouseName", "PICK_WHOUSE_NAME") : "") ||
+  // WO and allocation fields have distinct API contracts. Keep form defaults only when no pick supplies a value.
+  const woRC = workOrder.pickRcCode || workOrder.rcCode;
+  const rcCode = woRC || current.rcCode || pickedStock.rcCode || "";
+  const rcName = woRC ? workOrder.pickRcName || workOrder.rcName || woRC
+    : rcCode === current.rcCode ? current.rcName || rcCode : pickedStock.rcName || rcCode;
+  const defaultWH = workOrder.pickWhouseCode;
+  const whCode = pickedStock.warehouseCode || pickedStock.whouseCode || defaultWH || current.WHcode || "";
+  const whName = pickedStock.warehouseName || pickedStock.whouseName ||
+    (whCode === defaultWH ? workOrder.pickWhouseName : "") ||
     (whCode === current.WHcode ? current.WHname : "") || whCode;
-  const locCode = value(pickedStock, "locationCode", "locCode", "LOC_CODE") ||
-    (whCode === defaultWH ? value(workOrder, "pickLocCode", "PICK_LOC_CODE") : "") ||
+  const locCode = pickedStock.locationCode || pickedStock.locCode ||
+    (whCode === defaultWH ? workOrder.pickLocCode : "") ||
     (whCode === current.WHcode ? current.locCode : "") || "";
-  const locName = value(pickedStock, "locationName", "locName", "LOC_NAME") ||
-    (whCode === defaultWH && locCode === value(workOrder, "pickLocCode", "PICK_LOC_CODE") ? value(workOrder, "pickLocName", "PICK_LOC_NAME") : "") ||
+  const locName = pickedStock.locationName || pickedStock.locName ||
+    (whCode === defaultWH && locCode === workOrder.pickLocCode ? workOrder.pickLocName : "") ||
     (whCode === current.WHcode && locCode === current.locCode ? current.locName : "") || locCode;
-  const reqRcCode = value(workOrder, "reqRcCode", "REQ_RC_CODE") || (woRC ? rcCode : current.reqRcCode || rcCode);
-  const reqRcName = value(workOrder, "reqRcName", "REQ_RC_NAME") ||
+  const reqRcCode = workOrder.reqRcCode || (woRC ? rcCode : current.reqRcCode || rcCode);
+  const reqRcName = workOrder.reqRcName ||
     (reqRcCode === rcCode ? rcName : reqRcCode === current.reqRcCode ? current.reqRcName || reqRcCode : reqRcCode);
   return { rcCode, rcName, reqRcCode, reqRcName, WHcode: whCode, WHname: whName, locCode, locName,
-    remarks: value(workOrder, "remarks", "REMARKS", "particular", "PARTICULAR") || current.remarks || "" };
+    remarks: workOrder.remarks || current.remarks || "" };
 };
 
 /* =========================================================
@@ -152,14 +152,14 @@ const numberOf = value => Number(String(value ?? 0).replace(/,/g, "")) || 0;
 const sourceLineOf = row => {
   const nested = row?.woIssueItems?.[0];
   const explicit = row?.sourceWOLineNo ?? row?.sourceLineNo ?? nested?.sourceWOLineNo;
-  const group = String(row?.groupId || row?.group_id || "");
+  const group = String(row?.groupId || "");
   const parsed = group.match(/^WO_LINE:(\d+)(?::|$)/i);
   const line = numberOf(explicit || parsed?.[1] || (/^\d+$/.test(group) ? group : 0));
   return line > 0 ? line : null;
 };
 const requirementKey = row => {
   const line = sourceLineOf(row);
-  const code = String(row?.itemCode || row?.item_code || "").trim().toUpperCase();
+  const code = String(row?.itemCode || "").trim().toUpperCase();
   return line && code ? `${line}:${code}` : "";
 };
 
@@ -211,7 +211,7 @@ const mergeWOIssueDetailRows = (rows, replacement) => {
 const FGIS = () => {
   const loadedFromUrlRef = useRef(false);
   const detailRowsGLRef = useRef([]);
-  
+
   const { companyInfo, user, currentUserRow, getAllDropDown, refsLoaded, getAllTopHSDocRow } = useAuth();
 
   const navigate = useNavigate();
@@ -225,7 +225,6 @@ useEffect(() => {
 }, [location.search]);
 
   const isViewDocumentUrl = isViewDocument;
-  
 
   const { resetFlag } = useReset();
 
@@ -264,8 +263,8 @@ useEffect(() => {
       rr_date: new Date().toISOString().split("T")[0], // PR Date
     },
 
-    branchCode: currentUserRow?.branchCode||"",
-    branchName: currentUserRow?.branchName||"",
+    branchCode: currentUserRow?.branchCode || "",
+    branchName: currentUserRow?.branchName || "",
 
     tranType: "REG",
 
@@ -316,7 +315,7 @@ useEffect(() => {
     poCancelled: "",
     poNo: "",
     payTerm: "",
-    userCode: user?.USER_CODE || user?.userCode,
+    userCode: user?.USER_CODE,
     selectedPOStatus: "",
     // Warehouse / Location header values
     WHcode: "",
@@ -625,61 +624,15 @@ useEffect(() => {
       try {
         const response = await apiClient.get("/getHSOption", { timeout: 3000 });
 
-        let raw =
-          response?.data?.data?.[0]?.result ??
-          response?.data?.data?.[0] ??
-          response?.data?.result ??
-          response?.data?.data ??
-          response?.data;
-
-        if (typeof raw === "string") {
-          try {
-            raw = JSON.parse(raw);
-          } catch {
-            raw = {};
-          }
-        }
-
-        if (Array.isArray(raw)) {
-          raw = raw[0] || {};
-        }
-
-        if (raw?.result !== undefined) {
-          let nested = raw.result;
-
-          if (typeof nested === "string") {
-            try {
-              nested = JSON.parse(nested);
-            } catch {
-              nested = {};
-            }
-          }
-
-          if (Array.isArray(nested)) {
-            nested = nested[0] || {};
-          }
-
-          if (nested && typeof nested === "object") {
-            raw = nested;
-          }
-        }
-
-        const optionValue = String(
-          raw?.FGIS_CJO ??
-          raw?.fgisCjo ??
-          raw?.fgis_cjo ??
-          "D"
-        )
-          .trim()
-          .toUpperCase();
+        // HSOptionController returns SQL JSON rows; HS_OPTION fields retain their database casing.
+        const options = JSON.parse(response.data.data[0].result);
+        const optionValue = String(options[0]?.FGIS_CJO || "D").trim().toUpperCase();
 
         if (isMounted) {
           updateState({
             fgisCjoOption: optionValue === "E" ? "E" : "D",
           });
         }
-
-        console.log("HS_OPTION FGIS_CJO:", optionValue, raw);
       } catch (error) {
         console.warn("Unable to load HS_OPTION.FGIS_CJO. Temporary fallback = E:", error);
 
@@ -767,8 +720,6 @@ useEffect(() => {
               }
             : {}),
         });
-
-        console.log("FGIS Types:", visibleTypes);
       } catch (error) {
         console.error("Unable to load FGIS Types:", error);
 
@@ -799,8 +750,8 @@ useEffect(() => {
 
     updateState({
       header: { rr_date: today },
-      branchCode: currentUserRow?.branchCode||"",
-      branchName: currentUserRow?.branchName||"",
+      branchCode: currentUserRow?.branchCode || "",
+      branchName: currentUserRow?.branchName || "",
       cutoffCode: "",
       rcCode: "",
       rcName: "",
@@ -991,15 +942,6 @@ useEffect(() => {
   };
 
   const handleCloseAccountModal = async (selectedAccount) => {
-    console.log("🟦 COA MODAL CLOSED");
-    console.log(
-      "🟦 source:",
-      accountModalSource,
-      " rowIndex:",
-      selectedRowIndex,
-    );
-    console.log("🟦 selectedAccount:", selectedAccount);
-
     // always close modal
     if (
       !selectedAccount ||
@@ -1018,8 +960,6 @@ useEffect(() => {
     const acctName = selectedAccount?.acctName ?? "";
 
     if (accountModalSource === "drAcct") {
-      console.log("✅ DR ACCT SELECTED:", { acctCode, acctName });
-
       const rows = [...(state.detailRows || [])];
       const row = { ...(rows[selectedRowIndex] || {}) };
 
@@ -1177,55 +1117,8 @@ useEffect(() => {
       : dateValue.toISOString().split("T")[0];
   };
 
-  const parseRetrievedArray = (value) => {
-    if (Array.isArray(value)) return value;
-    if (!value) return [];
+  const parseRetrievedArray = (value) => Array.isArray(value) ? value : [];
 
-    if (typeof value === "string") {
-      try {
-        const parsedValue = JSON.parse(value);
-        return parseRetrievedArray(parsedValue);
-      } catch {
-        return [];
-      }
-    }
-
-    if (Array.isArray(value?.data)) return value.data;
-    if (Array.isArray(value?.result)) return value.result;
-    if (typeof value?.result === "string") return parseRetrievedArray(value.result);
-
-    return [];
-  };
-
-  const normalizeFetchedTransaction = (value) => {
-    if (!value) return {};
-
-    if (typeof value === "string") {
-      try {
-        return normalizeFetchedTransaction(JSON.parse(value));
-      } catch {
-        return {};
-      }
-    }
-
-    if (Array.isArray(value)) {
-      return normalizeFetchedTransaction(value[0]);
-    }
-
-    if (typeof value?.result === "string") {
-      return normalizeFetchedTransaction(value.result);
-    }
-
-    if (Array.isArray(value?.result)) {
-      return normalizeFetchedTransaction(value.result[0]);
-    }
-
-    if (Array.isArray(value?.data)) {
-      return normalizeFetchedTransaction(value.data[0]);
-    }
-
-    return value;
-  };
 
   const getFirstValue = (...values) => {
     for (const value of values) {
@@ -1245,13 +1138,7 @@ useEffect(() => {
         documentID: "",
         documentStatus: "",
         status: "OPEN",
-        tranType: getFirstValue(
-    data.tranType,
-    data.tran_type,
-    data.TRANTYPE,
-    data.TRAN_TYPE,
-    "REG"
-),
+        tranType: "REG",
         isDocNoDisabled: false,
         isFetchDisabled: false,
         WHcode: "",
@@ -1270,12 +1157,7 @@ useEffect(() => {
 
     try {
       const rawData = await useFetchTranData(fgisNo, branchCode, docType, "fgisNo", direction);
-      const data = normalizeFetchedTransaction(rawData);
-
-      console.log("✅ FGIS Retrieved Data:", data);
-      console.log("✅ FGIS Retrieved DT1:", parseRetrievedArray(data.dt1));
-      console.log("✅ FGIS Retrieved DT2:", parseRetrievedArray(data.dt2));
-
+      const data = rawData || {};
       if (!data?.fgisId && !data?.fgisNo) {
         Swal.fire({
           icon: "info",
@@ -1285,79 +1167,79 @@ useEffect(() => {
         return resetState();
       }
 
-      const fgisDateForHeader = formatDateOnly(data.fgisDate || data.fgis_date || data.documentDate) || new Date().toISOString().split("T")[0];
+      const fgisDateForHeader = formatDateOnly(data.fgisDate) || new Date().toISOString().split("T")[0];
       const dt1 = parseRetrievedArray(data.dt1);
       const dt2 = parseRetrievedArray(data.dt2);
 
       const retrievedDetailRows = dt1.map((item, index) => {
-        const itemAmountValue = item.itemAmount ?? item.item_amount ?? item.amount ?? 0;
-        const qtyValue = item.quantity ?? item.qtyIssued ?? 0;
-        const qtyHandValue = item.qtyHand ?? item.qty_hand ?? item.qtyOnHand ?? qtyValue ?? 0;
+        const itemAmountValue = item.itemAmount ?? 0;
+        const qtyValue = item.quantity ?? 0;
+        const qtyHandValue = item.qtyHand ?? qtyValue;
 
         return {
           ...item,
-          lnNo: item.lnNo ?? item.lineNo ?? item.line_no ?? index + 1,
-          itemCode: item.itemCode || item.item_code || "",
-          itemName: item.itemName || item.itemDesc || item.item_name || "",
-          brandCode: item.brandCode || item.brand_code || "",
-          brandName: item.brandName || item.brand_name || "",
-          categCode: item.categCode || item.categ_code || "",
-          uomCode: item.uomCode || item.uom_code || "",
+          lnNo: item.lnNo ?? index + 1,
+          itemCode: item.itemCode || "",
+          itemName: item.itemName || "",
+          brandCode: item.brandCode || "",
+          brandName: item.brandName || "",
+          categCode: item.categCode || "",
+          uomCode: item.uomCode || "",
           quantity: formatNumber(qtyValue, 6),
-          unitCost: formatNumber(item.unitCost ?? item.unit_cost ?? 0, 6),
+          unitCost: formatNumber(item.unitCost ?? 0, 6),
           amount: formatNumber(itemAmountValue, 2),
           itemAmount: formatNumber(itemAmountValue, 2),
-          lotNo: item.lotNo || item.lot_no || "",
-          qstatCode: item.qstatCode || item.qsCode || item.qstat_code || item.itemStat || "",
-          itemStat: item.itemStat || item.qstatCode || item.qsCode || item.qstat_code || "",
-          bbDate: formatDateOnly(item.bbDate || item.bb_date),
+          lotNo: item.lotNo || "",
+          qstatCode: item.qstatCode || "",
+          itemStat: item.qstatCode || "",
+          bbDate: formatDateOnly(item.bbDate),
           qtyHand: formatNumber(qtyHandValue, 6),
           qtyOnHand: formatNumber(qtyHandValue, 6),
           ...getDetailStockLocation(item),
-          acctCode: getFirstValue(item.acctCode, item.acct_code, item.drAcctCode),
-          drAcctCode: getFirstValue(item.drAcctCode, item.acctCode, item.acct_code),
-          drAcctName: getFirstValue(item.drAcctName, item.acctName, item.acct_name),
-          rcCode: getFirstValue(item.rcCode, item.rc_code, data.rcCode, data.reqRcCode),
-          slTypeCode: item.slTypeCode || item.sltypeCode || item.sltype_code || "",
-          sltypeCode: item.sltypeCode || item.slTypeCode || item.sltype_code || "",
-          slCode: item.slCode || item.sl_code || "",
-          groupId: item.groupId || item.group_id || "",
-          uniqueKey: item.uniqueKey || item.unique_key || "",
+          acctCode: item.acctCode || "",
+          drAcctCode: item.acctCode || "",
+          drAcctName: "",
+          rcCode: item.rcCode || "",
+          slTypeCode: item.slTypeCode || "",
+          sltypeCode: item.slTypeCode || "",
+          slCode: item.slCode || "",
+          groupId: item.groupId || "",
+          uniqueKey: item.uniqueKey || "",
           operation: item.operation || "S",
-          oldValue: item.oldValue || item.old_value || "",
-          cjoId: getFirstValue(item.cjoId, item.cjo_id),
-          cjoLineNo: getFirstValue(item.cjoLineNo, item.cjo_line_no),
-          cjoRemainingQty: formatNumber(getFirstValue(item.cjoRemainingQty, item.cjo_remaining_qty, 0), 6),
+          oldValue: item.oldValue || "",
+          cjoId: (item.cjoId ?? ""),
+          cjoLineNo: (item.cjoLineNo ?? ""),
+          cjoRemainingQty: formatNumber(getFirstValue(item.cjoRemainingQty, 0), 6),
         };
       });
 
       const formattedGLRows = dt2.map((glRow, index) => ({
         ...glRow,
         id: glRow.id || index + 1,
-        recNo: glRow.recNo || glRow.rec_no || String(index + 1),
-        acctCode: glRow.acctCode || glRow.acct_code || "",
-        acctName: glRow.acctName || glRow.acct_name || "",
-        rcCode: glRow.rcCode || glRow.rc_code || "",
-        rcName: glRow.rcName || glRow.rc_name || "",
-        sltypeCode: glRow.sltypeCode || glRow.slTypeCode || glRow.sltype_code || "",
-        slTypeCode: glRow.slTypeCode || glRow.sltypeCode || glRow.sltype_code || "",
-        slCode: glRow.slCode || glRow.sl_code || "",
-        slName: glRow.slName || glRow.sl_name || "",
-        particular: glRow.particular || glRow.particulars || "",
-        vatCode: glRow.vatCode || glRow.vat_code || "",
-        vatName: glRow.vatName || glRow.vat_name || "",
-        atcCode: glRow.atcCode || glRow.atc_code || "",
-        atcName: glRow.atcName || glRow.atc_name || "",
+        recNo: glRow.recNo || String(index + 1),
+        acctCode: glRow.acctCode || "",
+        acctName: glRow.acctName || "",
+        rcCode: glRow.rcCode || "",
+        rcName: glRow.rcName || "",
+        sltypeCode: glRow.sltypeCode || "",
+        slTypeCode: glRow.sltypeCode || "",
+        slCode: glRow.slCode || "",
+        slName: glRow.slName || "",
+        particular: glRow.particular || "",
+        vatCode: glRow.vatCode || "",
+        vatName: glRow.vatName || "",
+        atcCode: glRow.atcCode || "",
+        atcName: glRow.atcName || "",
         debit: formatNumber(glRow.debit ?? 0),
         credit: formatNumber(glRow.credit ?? 0),
-        debitFx1: formatNumber(glRow.debitFx1 ?? glRow.debit_fx1 ?? 0),
-        creditFx1: formatNumber(glRow.creditFx1 ?? glRow.credit_fx1 ?? 0),
-        debitFx2: formatNumber(glRow.debitFx2 ?? glRow.debit_fx2 ?? 0),
-        creditFx2: formatNumber(glRow.creditFx2 ?? glRow.credit_fx2 ?? 0),
-        slRefNo: glRow.slRefNo || glRow.slref_no || "",
-        slRefDate: formatDateOnly(glRow.slRefDate || glRow.slref_date),
+        debitFx1: formatNumber(glRow.debitFx1 ?? 0),
+        creditFx1: formatNumber(glRow.creditFx1 ?? 0),
+        debitFx2: formatNumber(glRow.debitFx2 ?? 0),
+        creditFx2: formatNumber(glRow.creditFx2 ?? 0),
+        slRefNo: glRow.slRefNo || "",
+        slRefDate: formatDateOnly(glRow.slRefDate),
         remarks: glRow.remarks || "",
-        dt1Lineno: glRow.dt1Lineno || glRow.dt1LineNo || "",
+        dt1Lineno: glRow.dt1Lineno || "",
       }));
 
       const totalQty = retrievedDetailRows.reduce(
@@ -1366,28 +1248,17 @@ useEffect(() => {
       );
       updateTotalsDisplay(totalQty);
 
-      const retrievedRcCode = getFirstValue(
-        data.rcCode,
-        data.rc_code,
-        data.reqRcCode,
-        data.req_rc_code,
-        retrievedDetailRows.find((row) => row.rcCode)?.rcCode,
-      );
+      const retrievedRcCode = data.rcCode || "";
 
-      const retrievedReqRcCode = getFirstValue(
-        data.reqRcCode,
-        data.req_rc_code,
-        data.requestDeptCode,
-        retrievedRcCode,
-      );
+      const retrievedReqRcCode = data.reqDept || "";
 
-      let retrievedRcName = getFirstValue(data.rcName, data.rc_name);
-      let retrievedReqRcName = getFirstValue(data.reqRcName, data.req_rc_name, data.requestDeptName);
+      let retrievedRcName = (data.rcName ?? "");
+      let retrievedReqRcName = data.reqDeptName || "";
 
       if (retrievedRcCode && !retrievedRcName) {
         try {
           const rcRow = await useTopRCRow(retrievedRcCode);
-          retrievedRcName = getFirstValue(rcRow?.rcName, rcRow?.RC_NAME, rcRow?.rc_name, retrievedRcCode);
+          retrievedRcName = getFirstValue(rcRow?.rcName, retrievedRcCode);
         } catch (rcError) {
           console.warn("Unable to fetch FGIS RC name:", rcError);
           retrievedRcName = retrievedRcCode;
@@ -1400,7 +1271,7 @@ useEffect(() => {
         } else {
           try {
             const reqRcRow = await useTopRCRow(retrievedReqRcCode);
-            retrievedReqRcName = getFirstValue(reqRcRow?.rcName, reqRcRow?.RC_NAME, reqRcRow?.rc_name, retrievedReqRcCode);
+            retrievedReqRcName = getFirstValue(reqRcRow?.rcName, retrievedReqRcCode);
           } catch (reqRcError) {
             console.warn("Unable to fetch FGIS Requesting Dept name:", reqRcError);
             retrievedReqRcName = retrievedReqRcCode;
@@ -1408,40 +1279,40 @@ useEffect(() => {
         }
       }
 
-      const retrievedWhCode = getFirstValue(data.whCode, data.whouseCode, data.WHCode, data.whouse_code);
-      const retrievedWhName = getFirstValue(data.whName, data.whouseName, data.WHName, data.whouse_name, retrievedWhCode);
-      const retrievedLocCode = getFirstValue(data.locCode, data.LocCode, data.locationCode, data.loc_code);
-      const retrievedLocName = getFirstValue(data.locName, data.LocName, data.locationName, data.loc_name, retrievedLocCode);
+      const retrievedWhCode = data.whCode || "";
+      const retrievedWhName = data.whName || retrievedWhCode;
+      const retrievedLocCode = data.locCode || "";
+      const retrievedLocName = data.locName || retrievedLocCode;
 
       setHeader((prev) => ({ ...prev, rr_date: fgisDateForHeader }));
       updateState({
-        documentStatus: getFirstValue(data.fgisStatus, data.fgis_status),
-        status: getFirstValue(data.docStatus, data.fgisStatus, data.status, "OPEN"),
-        documentID: getFirstValue(data.fgisId, data.fgis_id),
-        documentNo: getFirstValue(data.fgisNo, data.fgis_no, fgisNo),
-        branchCode: getFirstValue(data.branchCode, data.branch_code, branchCode),
+        documentStatus: (data.fgisStatus ?? ""),
+        status: data.docStatus || "OPEN",
+        documentID: (data.fgisId ?? ""),
+        documentNo: getFirstValue(data.fgisNo, fgisNo),
+        branchCode: getFirstValue(data.branchCode, branchCode),
         header: { rr_date: fgisDateForHeader },
         rcCode: retrievedRcCode || "",
         rcName: retrievedRcName || retrievedRcCode || "",
         reqRcCode: retrievedReqRcCode || "",
         reqRcName: retrievedReqRcName || retrievedReqRcCode || "",
-        refPoNo1: getFirstValue(data.refDocNo1, data.refNo1),
-        refPrNo2: getFirstValue(data.refDocNo2, data.refNo2),
-        tranType: getFirstValue(data.tranType, data.tran_type, data.TRANTYPE, data.TRAN_TYPE, "REG"),
-        woNo: getFirstValue(data.woNo, data.wo_no, data.WO_NO),
-        cjoId: getFirstValue(data.cjoId, data.cjo_id, data.CJO_ID),
-        cjoNo: getFirstValue(data.cjoNo, data.cjo_no, data.CJO_NO),
-        cjoCustCode: getFirstValue(data.cjoCustCode, data.custCode, data.cust_code),
-        cjoCustName: getFirstValue(data.cjoCustName, data.custName, data.cust_name),
-        cjoPlateNo: getFirstValue(data.cjoPlateNo, data.plateNo, data.plate_no),
-        bomCode: getFirstValue(data.bomCode, data.bom_code, data.BOM_CODE),
-        bomItemCode: getFirstValue(data.bomItemCode, data.bom_item_code, data.itemCode, data.item_code, data.ITEM_CODE),
-        bomItemName: getFirstValue(data.bomItemName, data.bom_item_name, data.itemName, data.itemDesc, data.item_name, data.ITEM_NAME),
-        bomUomCode: getFirstValue(data.bomUomCode, data.bom_uom_code, data.uomCode, data.uom_code, data.UOM_CODE),
-        isOpenReferenceWO: Boolean(getFirstValue(data.woNo, data.wo_no, data.WO_NO)),
-        isOpenReferenceCJO: Boolean(getFirstValue(data.cjoId, data.cjo_id, data.CJO_ID)),
-        custCode: getFirstValue(data.cjoCustCode, data.custCode, data.cust_code, state.custCode),
-        custName: getFirstValue(data.cjoCustName, data.custName, data.cust_name, state.custName),
+        refPoNo1: data.refDocNo1 || "",
+        refPrNo2: data.refDocNo2 || "",
+        tranType: getFirstValue(data.tranType, "REG"),
+        woNo: (data.woNo ?? ""),
+        cjoId: (data.cjoId ?? ""),
+        cjoNo: (data.cjoNo ?? ""),
+        cjoCustCode: getFirstValue(data.cjoCustCode, data.custCode),
+        cjoCustName: getFirstValue(data.cjoCustName, data.custName),
+        cjoPlateNo: getFirstValue(data.cjoPlateNo, data.plateNo),
+        bomCode: (data.bomCode ?? ""),
+        bomItemCode: getFirstValue(data.bomItemCode, data.itemCode),
+        bomItemName: getFirstValue(data.bomItemName, data.itemName),
+        bomUomCode: getFirstValue(data.bomUomCode, data.uomCode),
+        isOpenReferenceWO: Boolean((data.woNo ?? "")),
+        isOpenReferenceCJO: Boolean((data.cjoId ?? "")),
+        custCode: getFirstValue(data.cjoCustCode, data.custCode, state.custCode),
+        custName: getFirstValue(data.cjoCustName, data.custName, state.custName),
         remarks: data.remarks || "",
         WHcode: retrievedWhCode || "",
         WHname: retrievedWhName || retrievedWhCode || "",
@@ -1467,79 +1338,17 @@ useEffect(() => {
     }
   };
 
-  const pickFirstValue = (...values) => {
-    for (const value of values) {
-      if (value !== undefined && value !== null && String(value).trim() !== "") {
-        return String(value).trim();
-      }
-    }
-    return "";
-  };
 
   const parseLookupResultRows = (response) => {
-    const unwrap = (value) => {
-      if (value?.data?.data !== undefined) return unwrap(value.data.data);
-      if (value?.data !== undefined) return unwrap(value.data);
-      if (Array.isArray(value) && value[0]?.result !== undefined) return unwrap(value[0].result);
-      if (value?.result !== undefined) return unwrap(value.result);
-
-      if (typeof value === "string" && value.trim() !== "") {
-        try {
-          return unwrap(JSON.parse(value));
-        } catch {
-          return value;
-        }
-      }
-
-      return value;
-    };
-
-    const parsed = unwrap(response);
-
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && typeof parsed === "object") return [parsed];
-    return [];
+    // Inventory controllers return SQL JSON in data[0].result.
+    const rows = JSON.parse(response?.data?.[0]?.result || "[]");
+    return Array.isArray(rows) ? rows : [];
   };
 
   const getApiErrorMessage = (error) =>
-    error?.response?.data?.message ||
-    error?.response?.data?.error ||
-    error?.message ||
-    "Unknown server error";
+    error?.response?.data?.message || error?.response?.data?.error || error?.message || "Unknown server error";
 
-  const getWOIssueInventoryType = (issueItem = {}) => {
-    const itemCode = String(
-      getFirstValue(
-        issueItem.itemCode,
-        issueItem.ITEM_CODE,
-        issueItem.item_code,
-        issueItem.rmCode,
-        issueItem.RM_CODE,
-        issueItem.msCode,
-        issueItem.MS_CODE,
-        issueItem.fgCode,
-        issueItem.FG_CODE,
-      )
-    ).trim().toUpperCase();
-    const rawType = String(
-      getFirstValue(
-        issueItem.invType,
-        issueItem.INV_TYPE,
-        issueItem.type,
-        issueItem.TYPE,
-        issueItem.inventoryType,
-        issueItem.INVENTORY_TYPE,
-      )
-    ).trim().toUpperCase();
-
-    if (rawType.includes("RM") || rawType.includes("RAW")) return "RM";
-    if (rawType.includes("MS") || rawType.includes("MATERIAL") || rawType.includes("SUPPL")) return "MS";
-    if (rawType.includes("VE") || rawType.includes("VEHICLE")) return "VE";
-    if (itemCode.startsWith("RM")) return "RM";
-    if (itemCode.startsWith("MS")) return "MS";
-    if (itemCode.startsWith("VE")) return "VE";
-    return "FG";
-  };
+  const getWOIssueInventoryType = (issueItem = {}) => String(issueItem.invType || "FG").trim().toUpperCase();
 
   const getWOIssueInventoryLookupEndpoint = (issueItem = {}) => {
     const invType = getWOIssueInventoryType(issueItem);
@@ -1553,29 +1362,29 @@ useEffect(() => {
   };
 
   const getDetailStockLocation = (row = {}) => ({
-    whouseCode: getFirstValue(row.whouseCode, row.whCode, row.warehouseCode, row.whouse_code, row.WHCode, row.WH_CODE, row.WHOUSE_CODE),
-    whouseName: getFirstValue(row.whouseName, row.whName, row.warehouseName, row.whouse_name, row.WHName, row.WH_NAME, row.WHOUSE_NAME),
-    locCode: getFirstValue(row.locCode, row.locationCode, row.LocCode, row.loc_code, row.LOC_CODE),
-    locName: getFirstValue(row.locName, row.locationName, row.LocName, row.loc_name, row.LOC_NAME),
+    whouseCode: getFirstValue(row.whouseCode, row.whCode, row.warehouseCode),
+    whouseName: getFirstValue(row.whouseName, row.whName, row.warehouseName),
+    locCode: getFirstValue(row.locCode, row.locationCode),
+    locName: getFirstValue(row.locName, row.locationName),
   });
 
   const normalizeWOInventoryRow = (row = {}, index = 0, issueItem = {}) => {
     const stockLocation = getDetailStockLocation(row);
-    const qtyHandValue = getFirstValue(row.qtyHand, row.QTY_HAND, row.qtyOnHand, row.QTY_ON_HAND, row.onHandQty, row.ON_HAND_QTY, 0);
-    const qtyAllocatedValue = getFirstValue(row.qtyAllocated, row.QTY_ALLOCATED, row.qtyAlloc, row.allocatedQty, row.ALLOCATED_QTY, 0);
-    const qtyAvailableValue = getFirstValue(row.qtyAvailable, row.QTY_AVAILABLE, row.remainingAvailable, row.REMAINING_AVAILABLE, qtyHandValue);
-    const qtyPickedValue = getFirstValue(row.qtyPicked, row.QTY_PICKED, row.pickQty, row.PICK_QTY, 0);
+    const qtyHandValue = getFirstValue(row.qtyHand, row.qtyOnHand, 0);
+    const qtyAllocatedValue = getFirstValue(row.qtyAllocated, 0);
+    const qtyAvailableValue = getFirstValue(row.qtyAvailable, qtyHandValue);
+    const qtyPickedValue = getFirstValue(row.qtyPicked, row.pickQty, 0);
 
     return {
       ...row,
-      lnNo: getFirstValue(row.lnNo, row.lineNo, row.line_no, row.priorityNo, index + 1),
-      itemCode: getFirstValue(row.itemCode, row.item_code, row.ITEM_CODE, issueItem.itemCode),
+      lnNo: getFirstValue(row.lnNo, row.lineNo, row.priorityNo, index + 1),
+      itemCode: getFirstValue(row.itemCode, issueItem.itemCode),
       whCode: stockLocation.whouseCode,
       ...stockLocation,
-      lotNo: getFirstValue(row.lotNo, row.LOT_NO),
-      controlNo: getFirstValue(row.controlNo, row.CONTROL_NO, row.uniqueKey, row.unique_key),
-      bbDate: formatDateOnly(getFirstValue(row.bbDate, row.BB_DATE, row.bestBeforeDate)),
-      qcStatus: getFirstValue(row.qcStatus, row.QC_STATUS, row.qualityStatus, row.qstatCode, row.QSTAT_CODE),
+      lotNo: (row.lotNo ?? ""),
+      controlNo: getFirstValue(row.controlNo, row.uniqueKey),
+      bbDate: formatDateOnly(getFirstValue(row.bbDate, row.bestBeforeDate)),
+      qcStatus: getFirstValue(row.qcStatus, row.qualityStatus, row.qstatCode),
       qtyHand: formatNumber(qtyHandValue, 6),
       qtyOnHand: formatNumber(qtyHandValue, 6),
       onHandQty: formatNumber(qtyHandValue, 6),
@@ -1586,11 +1395,7 @@ useEffect(() => {
       qtyPicked: formatNumber(qtyPickedValue, 6),
       pickQty: formatNumber(qtyPickedValue, 6),
       balance: formatNumber(
-        getFirstValue(
-          row.balance,
-          row.BALANCE,
-          (parseFormattedNumber(qtyAvailableValue) || 0) - (parseFormattedNumber(qtyPickedValue) || 0),
-        ),
+        getFirstValue(row.balance, (parseFormattedNumber(qtyAvailableValue) || 0) - (parseFormattedNumber(qtyPickedValue) || 0)),
         6,
       ),
     };
@@ -1601,7 +1406,7 @@ useEffect(() => {
     const issueItemCode = String(issueItem.itemCode || "").trim();
 
     const response = await fetchDataJson(endpoint, {
-      userCode: state.userCode || user?.USER_CODE || user?.userCode || "",
+      userCode: state.userCode || user?.USER_CODE || "",
       branchCode: state.branchCode || "",
       whouseCode: state.WHcode || "",
       locCode: state.locCode || "",
@@ -1613,10 +1418,10 @@ useEffect(() => {
     return parseLookupResultRows(response)
       .filter((row) => {
         const rowItemCode = String(
-          getFirstValue(row.itemCode, row.item_code, row.ITEM_CODE)
+          (row.itemCode ?? "")
         ).trim();
         const qtyHand = parseFormattedNumber(
-          getFirstValue(row.qtyHand, row.QTY_HAND, row.qtyOnHand, row.QTY_ON_HAND, row.onHandQty, row.ON_HAND_QTY, 0)
+          getFirstValue(row.qtyHand, row.qtyOnHand, 0)
         ) || 0;
 
         return (!issueItemCode || rowItemCode === issueItemCode) && qtyHand > 0;
@@ -1624,132 +1429,28 @@ useEffect(() => {
       .map((row, rowIndex) => normalizeWOInventoryRow(row, rowIndex, issueItem));
   };
 
-  const getItemCategoryCode = (item) =>
-    pickFirstValue(
-      item?.categCode,
-      item?.categ_code,
-      item?.CATEG_CODE,
-      item?.categoryCode,
-      item?.CATEGORY_CODE,
-      item?.itemCategCode,
-      item?.ITEM_CATEG_CODE,
-      item?.fgCategCode,
-      item?.fgcategCode,
-      item?.FGCATEG_CODE,
-      item?.rmCategCode,
-      item?.rmcategCode,
-      item?.rm_categ_code,
-      item?.rmcateg_code,
-      item?.RMCATEG_CODE,
-      item?.msCategCode,
-      item?.mscategCode,
-      item?.ms_categ_code,
-      item?.mscateg_code,
-      item?.MSCATEG_CODE,
-    );
+  const getItemCategoryCode = (item = {}) => item.categCode || "";
 
-  const getDefaultDrAccountFromItem = (item, preferWipAccount = preferWipDrAccount) => ({
-    // Production issue rows debit WIP. Regular issue rows keep the inventory-account default.
-    // The field remains editable in Item Detail after defaulting.
-    code: pickFirstValue(
-      ...(preferWipAccount
-        ? [
-            item?.wipAcct,
-            item?.wip_acct,
-            item?.WIP_ACCT,
-            item?.wipAcctCode,
-            item?.wipacctCode,
-            item?.wipacct_code,
-            item?.WIPACCT_CODE,
-            item?.wipAccount,
-            item?.wipAccountCode,
-            item?.WIP_ACCOUNT,
-            item?.WIP_ACCOUNT_CODE,
-          ]
-        : []),
-      item?.drAcctCode,
-      item?.DRACCT_CODE,
-      item?.defaultDrAcctCode,
-      item?.DEFAULT_DRACCT_CODE,
-      item?.invAcct,
-      item?.inv_acct,
-      item?.INV_ACCT,
-      item?.invAcctCode,
-      item?.invacctCode,
-      item?.invacct_code,
-      item?.inv_acct_code,
-      item?.INVACCT_CODE,
-      item?.INV_ACCT_CODE,
-      item?.inventoryAcct,
-      item?.inventoryAcctCode,
-      item?.INVENTORY_ACCT,
-      item?.INVENTORY_ACCT_CODE,
-      item?.expAcctCode,
-      item?.expacctCode,
-      item?.EXPACCT_CODE,
-      item?.expacct_code,
-      item?.ExpAcctCode,
-      item?.EXP_ACCT_CODE,
-      item?.expenseAcctCode,
-      item?.EXPENSE_ACCT_CODE,
-      item?.categExpAcctCode,
-      item?.CATEG_EXPACCT_CODE,
-      item?.acctCode,
-      item?.acct_code,
-      item?.ACCT_CODE,
-    ),
-    name: pickFirstValue(
-      ...(preferWipAccount
-        ? [
-            item?.wipAcctName,
-            item?.wipacctName,
-            item?.wip_acct_name,
-            item?.WIPACCT_NAME,
-            item?.WIP_ACCT_NAME,
-            item?.wipAccountName,
-            item?.WIP_ACCOUNT_NAME,
-          ]
-        : []),
-      item?.drAcctName,
-      item?.DRACCT_NAME,
-      item?.defaultDrAcctName,
-      item?.DEFAULT_DRACCT_NAME,
-      item?.invAcctName,
-      item?.invacctName,
-      item?.invacct_name,
-      item?.inv_acct_name,
-      item?.INVACCT_NAME,
-      item?.INV_ACCT_NAME,
-      item?.inventoryAcctName,
-      item?.INVENTORY_ACCT_NAME,
-      item?.expAcctName,
-      item?.expacctName,
-      item?.EXPACCT_NAME,
-      item?.expacct_name,
-      item?.ExpAcctName,
-      item?.EXP_ACCT_NAME,
-      item?.expenseAcctName,
-      item?.EXPENSE_ACCT_NAME,
-      item?.categExpAcctName,
-      item?.CATEG_EXPACCT_NAME,
-      item?.acctName,
-      item?.acct_name,
-      item?.ACCT_NAME,
-    ),
-  });
+  const getDefaultDrAccountFromItem = (item = {}, preferWipAccount = preferWipDrAccount) => {
+    // Production uses the WO WIP account; regular stock lookup uses the inventory account.
+    if (preferWipAccount && item.wipAcct) return { code: item.wipAcct, name: item.wipAcctName || "" };
+    if (item.drAcctCode || item.acctCode) return { code: item.drAcctCode || item.acctCode, name: item.drAcctName || "" };
+    return preferWipAccount ? { code: "", name: "" }
+      : { code: item.invAcctCode || "", name: item.invAcctName || "" };
+  };
 
   const resolveDefaultDrAccount = (item, options = {}) =>
     getDefaultDrAccountFromItem(item, options.preferWipAccount ?? preferWipDrAccount);
 
   const fetchInventoryLookupRowForItem = async (item = {}) => {
-    const itemCode = String(getFirstValue(item.itemCode, item.ITEM_CODE, item.item_code, item.rmCode, item.RM_CODE, item.msCode, item.MS_CODE, item.fgCode, item.FG_CODE)).trim();
+    const itemCode = String((item.itemCode ?? "")).trim();
     if (!itemCode) return {};
 
     const endpoint = getWOIssueInventoryLookupEndpoint(item);
 
     try {
       const response = await fetchDataJson(endpoint, {
-        userCode: state.userCode || user?.USER_CODE || user?.userCode || "",
+        userCode: state.userCode || user?.USER_CODE || "",
         branchCode: state.branchCode || "",
         whouseCode: item.whouseCode || item.whCode || "",
         whCode: item.whouseCode || item.whCode || "",
@@ -1763,34 +1464,31 @@ useEffect(() => {
       const rows = parseLookupResultRows(response);
 
       const targetUniqueKey = String(
-        getFirstValue(item.stockUniqueKey, item.uniqueKey, item.unique_key, item.STOCK_UNIQUE_KEY)
+        getFirstValue(item.stockUniqueKey, item.uniqueKey)
       ).trim();
       const targetWhouse = String(
-        getFirstValue(item.whouseCode, item.whCode, item.WH_CODE, item.WHOUSE_CODE)
+        getFirstValue(item.whouseCode, item.whCode)
       ).trim();
       const targetLoc = String(
-        getFirstValue(item.locCode, item.locationCode, item.LOC_CODE)
+        getFirstValue(item.locCode, item.locationCode)
       ).trim();
-      const targetLot = String(getFirstValue(item.lotNo, item.LOT_NO)).trim();
+      const targetLot = String((item.lotNo ?? "")).trim();
       const targetQstat = String(
-        getFirstValue(item.qstatCode, item.itemStat, item.QSTAT_CODE)
+        getFirstValue(item.qstatCode, item.itemStat)
       ).trim();
       const targetBbDate = formatDateOnly(
-        getFirstValue(item.bbDate, item.BB_DATE)
+        (item.bbDate ?? "")
       );
 
       const getRowItemCode = (row) =>
         String(
-          getFirstValue(
-            row.itemCode, row.ITEM_CODE, row.item_code,
-            row.rmCode, row.RM_CODE, row.msCode, row.MS_CODE, row.fgCode, row.FG_CODE
-          )
+          (row.itemCode ?? "")
         ).trim();
 
       const exactUniqueKeyRow = targetUniqueKey
         ? rows.find((row) =>
             String(
-              getFirstValue(row.uniqueKey, row.unique_key, row.STOCK_UNIQUE_KEY, row.controlNo)
+              getFirstValue(row.uniqueKey, row.stockUniqueKey, row.controlNo)
             ).trim() === targetUniqueKey
           )
         : null;
@@ -1799,16 +1497,16 @@ useEffect(() => {
         if (getRowItemCode(row) !== itemCode) return false;
 
         const rowWhouse = String(
-          getFirstValue(row.whouseCode, row.whCode, row.WH_CODE, row.WHOUSE_CODE)
+          getFirstValue(row.whouseCode, row.whCode)
         ).trim();
         const rowLoc = String(
-          getFirstValue(row.locCode, row.locationCode, row.LOC_CODE)
+          getFirstValue(row.locCode, row.locationCode)
         ).trim();
-        const rowLot = String(getFirstValue(row.lotNo, row.LOT_NO)).trim();
+        const rowLot = String((row.lotNo ?? "")).trim();
         const rowQstat = String(
-          getFirstValue(row.qstatCode, row.itemStat, row.QSTAT_CODE, row.qualityStatus)
+          getFirstValue(row.qstatCode, row.itemStat, row.qualityStatus)
         ).trim();
-        const rowBbDate = formatDateOnly(getFirstValue(row.bbDate, row.BB_DATE));
+        const rowBbDate = formatDateOnly((row.bbDate ?? ""));
 
         return (
           (!targetWhouse || rowWhouse === targetWhouse) &&
@@ -1842,14 +1540,14 @@ useEffect(() => {
   };
 
   const fetchItemMasterLookupRowForItem = async (item = {}) => {
-    const itemCode = String(getFirstValue(item.itemCode, item.ITEM_CODE, item.item_code, item.rmCode, item.RM_CODE, item.msCode, item.MS_CODE, item.fgCode, item.FG_CODE)).trim();
+    const itemCode = String((item.itemCode ?? "")).trim();
     if (!itemCode) return {};
 
     const endpoint = getWOIssueInventoryLookupEndpoint(item);
 
     try {
       const response = await fetchDataJson(endpoint, {
-        userCode: state.userCode || user?.USER_CODE || user?.userCode || "",
+        userCode: state.userCode || user?.USER_CODE || "",
         search: itemCode,
         filter: "ActiveAll",
         docType: getItemMasterLookupDocType(item),
@@ -1860,7 +1558,7 @@ useEffect(() => {
       const rows = parseLookupResultRows(response);
       return (
         rows.find((row) =>
-          String(getFirstValue(row.itemCode, row.ITEM_CODE, row.item_code, row.rmCode, row.RM_CODE, row.msCode, row.MS_CODE, row.fgCode, row.FG_CODE)).trim() === itemCode
+          String((row.itemCode ?? "")).trim() === itemCode
         ) ||
         rows[0] ||
         {}
@@ -1879,12 +1577,11 @@ useEffect(() => {
     return {
       ...row,
       categCode: categoryCode,
-      invType: row.invType || row.inventoryType || getWOIssueInventoryType(row),
-      invAcct: row.invAcct || lookupRow.invAcct || lookupRow.inv_acct || lookupRow.INV_ACCT || lookupRow.INVACCT_CODE || lookupRow.invAcctCode || lookupRow.invacctCode || "",
-      invAcctCode: row.invAcctCode || row.invacctCode || lookupRow.invAcctCode || lookupRow.invacctCode || lookupRow.invacct_code || lookupRow.INVACCT_CODE || lookupRow.invAcct || lookupRow.inv_acct || "",
-      invAcctName: row.invAcctName || row.invacctName || lookupRow.invAcctName || lookupRow.invacctName || lookupRow.invacct_name || lookupRow.INVACCT_NAME || "",
-      wipAcct: row.wipAcct || lookupRow.wipAcct || lookupRow.wip_acct || lookupRow.WIP_ACCT || lookupRow.wipAcctCode || lookupRow.wipacctCode || lookupRow.wipacct_code || lookupRow.WIPACCT_CODE || "",
-      wipAcctName: row.wipAcctName || lookupRow.wipAcctName || lookupRow.wip_acct_name || lookupRow.WIP_ACCT_NAME || lookupRow.wipacctName || lookupRow.WIPACCT_NAME || "",
+      invType: getWOIssueInventoryType(row),
+      invAcctCode: row.invAcctCode || lookupRow.invAcctCode || "",
+      invAcctName: row.invAcctName || lookupRow.invAcctName || "",
+      wipAcct: row.wipAcct || lookupRow.wipAcct || "",
+      wipAcctName: row.wipAcctName || lookupRow.wipAcctName || "",
       acctCode: preferLookupAccount ? lookupAccount.code : row.acctCode || row.drAcctCode || lookupAccount.code || "",
       drAcctCode: preferLookupAccount ? lookupAccount.code : row.drAcctCode || row.acctCode || lookupAccount.code || "",
       drAcctName: preferLookupAccount ? lookupAccount.name : row.drAcctName || lookupAccount.name || "",
@@ -1930,7 +1627,7 @@ useEffect(() => {
           : [selectedItems];
 
     const itemsArray = rawRecords.filter(
-      (item) => (parseFormattedNumber(item?.qtyHand ?? item?.qtyOnHand ?? 0) || 0) > 0
+      (item) => (parseFormattedNumber(item?.qtyHand ?? 0) || 0) > 0
     );
 
     if (itemsArray.length === 0) {
@@ -1946,7 +1643,7 @@ useEffect(() => {
 
     const newRows = await Promise.all(
       itemsArray.map(async (item) => {
-        const rawQtyHand = parseFormattedNumber(item?.qtyHand ?? item?.qtyOnHand ?? 0) || 0;
+        const rawQtyHand = parseFormattedNumber(item?.qtyHand ?? 0) || 0;
         const rawUnitCost = parseFormattedNumber(item?.unitCost ?? 0) || 0;
         const defaultDrAccount = resolveDefaultDrAccount(item);
 
@@ -1956,7 +1653,7 @@ useEffect(() => {
           brandCode: "",
           brandName: "",
           categCode: getItemCategoryCode(item),
-          uomCode: item?.uomCode ?? item?.uom ?? "",
+          uomCode: item?.uomCode ?? "",
 
           quantity: formatNumber(0, 6),
           unitCost: formatNumber(rawUnitCost, 6),
@@ -1964,14 +1661,14 @@ useEffect(() => {
 
           lotNo: item?.lotNo ?? "",
           bbDate: item?.bbDate ? new Date(item.bbDate).toISOString().split("T")[0] : "",
-          itemStat: item?.qstatCode ?? item?.itemStat ?? "",
+          itemStat: item?.qstatCode ?? "",
 
           ...getDetailStockLocation(item),
 
           qtyOnHand: formatNumber(rawQtyHand, 6),
           uniqueKey: item?.uniqueKey ?? "",
 
-          // Defaulted from ms_categ.expacct_code, but still editable through the DR Acct lookup cell.
+          // Regular FG stock defaults to its category inventory account; DR Account remains editable.
           drAcctCode: defaultDrAccount.code || "",
           drAcctName: defaultDrAccount.name || "",
           rcCode: state.rcCode || "",
@@ -2007,11 +1704,7 @@ useEffect(() => {
   };
 
   const handleCloseDrAcctLookup = (acct) => {
-    console.log("🔍 DR ACCT SELECTED FROM MODAL:", acct);
-
     const rowIndex = state.drAcctRowIndex;
-    console.log("➡️ Target Row Index:", rowIndex);
-
     updateState({
       drAcctLookupOpen: false,
       drAcctRowIndex: null,
@@ -2021,16 +1714,8 @@ useEffect(() => {
 
     const updatedRows = [...state.detailRows];
     const row = { ...updatedRows[rowIndex] };
-
-    // TEMPORARY: log row before update
-    console.log("📌 Row BEFORE update:", row);
-
-    row.drAcctCode = acct?.acctCode ?? acct?.GL_CODE ?? acct?.glCode ?? "";
-    row.drAcctName = acct?.acctName ?? acct?.GL_NAME ?? acct?.glName ?? "";
-
-    // TEMPORARY: log row after update
-    console.log("✅ Row AFTER update:", row);
-
+    row.drAcctCode = acct?.acctCode ?? "";
+    row.drAcctName = acct?.acctName ?? "";
     updatedRows[rowIndex] = row;
     updateState({ detailRows: updatedRows, detailRowsGL: [] });
   };
@@ -2059,7 +1744,7 @@ useEffect(() => {
   };
 
   // ==========================
-  // DETAIL (PR_DT1) HANDLERS
+  // ISSUE DETAIL HANDLERS
   // ==========================
 
   // DR Account double-click handler
@@ -2178,7 +1863,7 @@ useEffect(() => {
         : response?.data || [];
 
       const balanceRows = (Array.isArray(rawData) ? rawData : []).filter(
-        (item) => (parseFormattedNumber(item?.qtyHand ?? item?.qtyOnHand ?? 0) || 0) > 0
+        (item) => (parseFormattedNumber(item?.qtyHand ?? 0) || 0) > 0
       );
 
       if (balanceRows.length === 0) {
@@ -2498,7 +2183,7 @@ useEffect(() => {
   };
 
   // ==========================
-  // SAVE / UPSERT (PR + DT1)
+  // SAVE / UPSERT (ISSUE SLIP + DETAILS)
   // ==========================
   const handleActivityOption = async (action) => {
     if (isFormDisabled) return;
@@ -2522,39 +2207,39 @@ useEffect(() => {
       (rows || []).map((glRow, index) => ({
         ...glRow,
         id: glRow.id || index + 1,
-        recNo: glRow.recNo || glRow.rec_no || String(index + 1),
+        recNo: glRow.recNo || String(index + 1),
 
-        acctCode: glRow.acctCode || glRow.acct_code || "",
-        acctName: glRow.acctName || glRow.acct_name || "",
+        acctCode: glRow.acctCode || "",
+        acctName: glRow.acctName || "",
 
-        rcCode: glRow.rcCode || glRow.rc_code || "",
-        rcName: glRow.rcName || glRow.rc_name || "",
+        rcCode: glRow.rcCode || "",
+        rcName: glRow.rcName || "",
 
-        sltypeCode: glRow.sltypeCode || glRow.slTypeCode || glRow.sltype_code || "",
-        slTypeCode: glRow.slTypeCode || glRow.sltypeCode || glRow.sltype_code || "",
+        sltypeCode: glRow.sltypeCode || "",
+        slTypeCode: glRow.sltypeCode || "",
 
-        slCode: glRow.slCode || glRow.sl_code || "",
-        slName: glRow.slName || glRow.sl_name || "",
+        slCode: glRow.slCode || "",
+        slName: glRow.slName || "",
 
-        particular: glRow.particular || glRow.particulars || "",
+        particular: glRow.particular || "",
 
-        vatCode: glRow.vatCode || glRow.vat_code || "",
-        vatName: glRow.vatName || glRow.vat_name || "",
+        vatCode: glRow.vatCode || "",
+        vatName: glRow.vatName || "",
 
-        atcCode: glRow.atcCode || glRow.atc_code || "",
-        atcName: glRow.atcName || glRow.atc_name || "",
+        atcCode: glRow.atcCode || "",
+        atcName: glRow.atcName || "",
 
         debit: formatNumber(parseFormattedNumber(glRow.debit ?? 0), 2),
         credit: formatNumber(parseFormattedNumber(glRow.credit ?? 0), 2),
-        debitFx1: formatNumber(parseFormattedNumber(glRow.debitFx1 ?? glRow.debit_fx1 ?? 0), 2),
-        creditFx1: formatNumber(parseFormattedNumber(glRow.creditFx1 ?? glRow.credit_fx1 ?? 0), 2),
-        debitFx2: formatNumber(parseFormattedNumber(glRow.debitFx2 ?? glRow.debit_fx2 ?? 0), 2),
-        creditFx2: formatNumber(parseFormattedNumber(glRow.creditFx2 ?? glRow.credit_fx2 ?? 0), 2),
+        debitFx1: formatNumber(parseFormattedNumber(glRow.debitFx1 ?? 0), 2),
+        creditFx1: formatNumber(parseFormattedNumber(glRow.creditFx1 ?? 0), 2),
+        debitFx2: formatNumber(parseFormattedNumber(glRow.debitFx2 ?? 0), 2),
+        creditFx2: formatNumber(parseFormattedNumber(glRow.creditFx2 ?? 0), 2),
 
-        slRefNo: glRow.slRefNo || glRow.slref_no || "",
-        slRefDate: formatDateForSql(glRow.slRefDate || glRow.slref_date),
+        slRefNo: glRow.slRefNo || "",
+        slRefDate: formatDateForSql(glRow.slRefDate),
         remarks: glRow.remarks || "",
-        dt1Lineno: glRow.dt1Lineno || glRow.dt1LineNo || glRow.dt1_lineno || "",
+        dt1Lineno: glRow.dt1Lineno || "",
       }));
 
     // Same flow as MSRTV:
@@ -2640,20 +2325,8 @@ useEffect(() => {
           const sourceWOLineNo = row.sourceWOLineNo || "";
           const woLineGroupId =
             row.groupId ||
-            row.group_id ||
             (sourceWOLineNo ? `WO_LINE:${sourceWOLineNo}` : "");
-          const wipDrAcctCode = getFirstValue(
-            row.wipAcct,
-            row.wip_acct,
-            row.WIP_ACCT,
-            row.wipAcctCode,
-            row.wipacctCode,
-            row.wipacct_code,
-            row.WIPACCT_CODE,
-            row.drAcctCode,
-            row.acctCode,
-            row.acct_code,
-          );
+          const wipDrAcctCode = getFirstValue(row.wipAcct, row.drAcctCode, row.acctCode);
           const detailAcctCode = wipDrAcctCode;
 
           return {
@@ -2663,9 +2336,7 @@ useEffect(() => {
             itemCode: row.itemCode || "",
             itemName: row.itemName || "",
             brandCode: row.brandCode || "",
-            brand_code: row.brandCode || "",
             brandName: row.brandName || "",
-            brand_name: row.brandName || "",
             categCode: row.categCode || "",
             uomCode: row.uomCode || "",
 
@@ -2687,12 +2358,11 @@ useEffect(() => {
             acctCode: detailAcctCode || "",
             drAcctCode: wipDrAcctCode || "",
             rcCode: row.rcCode || rcCode || "",
-            slTypeCode: row.slTypeCode || row.sltypeCode || "",
-            sltypeCode: row.sltypeCode || row.slTypeCode || "",
+            slTypeCode: row.slTypeCode || "",
+            sltypeCode: row.slTypeCode || "",
             slCode: row.slCode || vendCode || "",
 
             groupId: woLineGroupId,
-            group_id: woLineGroupId,
             sourceWOLineNo,
             sourceWOIssueIdentity: row.sourceWOIssueIdentity || "",
             sourceWOIssueItemCode: row.sourceWOIssueItemCode || row.itemCode || "",
@@ -2711,11 +2381,10 @@ useEffect(() => {
           recNo: String(index + 1),
           acctCode: entry.acctCode || "",
           rcCode: entry.rcCode || "",
-          sltypeCode: entry.sltypeCode || entry.slTypeCode || "",
-          slTypeCode: entry.slTypeCode || entry.sltypeCode || "",
+          sltypeCode: entry.sltypeCode || "",
+          slTypeCode: entry.sltypeCode || "",
           slCode: entry.slCode || "",
-          particular: entry.particular || entry.particulars || "",
-          particulars: entry.particulars || entry.particular || "",
+          particular: entry.particular || "",
           vatCode: entry.vatCode || "",
           vatName: entry.vatName || "",
           atcCode: entry.atcCode || "",
@@ -2729,8 +2398,8 @@ useEffect(() => {
           slRefNo: entry.slRefNo || "",
           slRefDate: formatDateForSql(entry.slRefDate),
           remarks: entry.remarks || "",
-          dt1LineNo: entry.dt1LineNo || entry.dt1Lineno || entry.dt1_lineno || "",
-          dt1Lineno: entry.dt1Lineno || entry.dt1LineNo || entry.dt1_lineno || "",
+          dt1LineNo: entry.dt1Lineno || "",
+          dt1Lineno: entry.dt1Lineno || "",
         })),
       };
     };
@@ -2770,8 +2439,6 @@ useEffect(() => {
       // Save / upsert.
       if (action === "Upsert") {
         const fgisData = getFormattedPayload(currentGL);
-        console.log("✅ FGIS Payload", fgisData);
-
         const response = await useTransactionUpsert(
           docType,
           fgisData,
@@ -2781,7 +2448,7 @@ useEffect(() => {
         );
 
         if (response) {
-          const savedFgisId = response?.data?.[0]?.fgisId || response?.data?.[0]?.poId || documentID;
+          const savedFgisId = response?.data?.[0]?.fgisId || documentID;
           const isZero = Number(noReprints) === 0;
           const onSaveAndPrint = isZero
             ? () => updateState({ showSignatoryModal: true, documentID: savedFgisId })
@@ -2845,7 +2512,7 @@ useEffect(() => {
   }, [navigate, location.pathname]);
 
   const handleHistoryRowPick = useCallback((row) => {
-    const docNo = row?.docNo || row?.fgis_no || row?.fgisNo;
+    const docNo = row?.docNo || row?.fgisNo;
     const branchCode = row?.branchCode;
     if (!docNo || !branchCode) return;
     fetchTranData(docNo, branchCode);
@@ -2887,19 +2554,7 @@ useEffect(() => {
   const handleCloseCancel = async (confirmation) => {
   if (confirmation && isOpenDocumentStatus(documentStatus) && documentID) {
     const currentUserCode =
-      user?.USER_CODE ||
-      user?.userCode ||
-      state.userCode ||
-      "NSI";
-
-    console.log("FGIS Cancel Payload:", {
-      docType,
-      documentID,
-      userCode: currentUserCode,
-      password: confirmation?.password,
-      reason: confirmation?.reason,
-    });
-
+      user?.USER_CODE || state.userCode || "NSI";
     const result = await useHandleCancel(
       docType,
       documentID,
@@ -3038,8 +2693,8 @@ useEffect(() => {
   const handleCloseCustModal = (selectedCustomer) => {
     if (selectedCustomer) {
       updateState({
-        custCode: selectedCustomer.custCode || selectedCustomer.customerCode || "",
-        custName: selectedCustomer.custName || selectedCustomer.customerName || "",
+        custCode: selectedCustomer.custCode || "",
+        custName: selectedCustomer.custName || "",
       });
     }
     updateState({ custModalOpen: false });
@@ -3090,129 +2745,22 @@ useEffect(() => {
     }
   };
 
-  const parseWOResponse = (response) => {
-    const unwrap = (value) => {
-      if (value?.data?.data) return unwrap(value.data.data);
-      if (value?.data) return unwrap(value.data);
-      if (Array.isArray(value) && value[0]?.result !== undefined) return unwrap(value[0].result);
-      if (value?.result !== undefined) return unwrap(value.result);
+  const parseWOResponse = (response) => Array.isArray(response?.data) ? response.data : [];
 
-      if (typeof value === "string") {
-        try {
-          return JSON.parse(value);
-        } catch {
-          return [];
-        }
-      }
+  const parseWOGetResponse = (response) => ({
+    // WOController.get returns an already decoded header and detail array.
+    header: response?.hd || {},
+    details: Array.isArray(response?.dt1) ? response.dt1 : [],
+  });
 
-      return value;
-    };
+  const getWOIssueItemCode = (row = {}) => row.itemCode || "";
 
-    const parsed = unwrap(response);
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && typeof parsed === "object") return [parsed];
-    return [];
-  };
-
-  const parseWOGetResponse = (response) => {
-    const unwrap = (value) => {
-      if (value?.data?.data !== undefined) return unwrap(value.data.data);
-      if (value?.data !== undefined) return unwrap(value.data);
-      if (Array.isArray(value) && value[0]?.result !== undefined) return unwrap(value[0].result);
-      if (value?.result !== undefined) return unwrap(value.result);
-
-      if (typeof value === "string") {
-        try {
-          return unwrap(JSON.parse(value));
-        } catch {
-          return {};
-        }
-      }
-
-      return value || {};
-    };
-
-    const parsed = unwrap(response);
-    const rawHeader = parsed?.hd || parsed?.header || parsed;
-    const header = Array.isArray(rawHeader) ? rawHeader[0] || {} : rawHeader || {};
-    const details =
-      parsed?.dt1 ||
-      parsed?.detail ||
-      parsed?.details ||
-      header?.dt1 ||
-      header?.detail ||
-      header?.details ||
-      [];
-
-    return {
-      header: {
-        ...header,
-        branchCode: getFirstValue(header.branchCode, header.BRANCH_CODE),
-        woNo: getFirstValue(header.woNo, header.WO_NO),
-        woId: getFirstValue(header.woId, header.WO_ID),
-        invType: getFirstValue(header.invType, header.INV_TYPE),
-        itemCode: getFirstValue(header.itemCode, header.ITEM_CODE),
-        itemName: getFirstValue(header.itemName, header.ITEM_NAME),
-        uomCode: getFirstValue(header.uomCode, header.UOM_CODE),
-        bomCode: getFirstValue(header.bomCode, header.BOM_CODE),
-        bomDate: getFirstValue(header.bomDate, header.BOM_DATE),
-      },
-      details: Array.isArray(details) ? details : [],
-    };
-  };
-
-  const getWOIssueItemCode = (row = {}) =>
-    getFirstValue(
-      row.itemCode,
-      row.item_code,
-      row.ITEM_CODE,
-      row.itemNo,
-      row.ITEM_NO,
-      row.fgCode,
-      row.FG_CODE,
-      row.rmCode,
-      row.RM_CODE,
-      row.msCode,
-      row.MS_CODE,
-    );
-
-  const getWOIssueItemName = (row = {}) =>
-    getFirstValue(
-      row.itemName,
-      row.itemDesc,
-      row.item_name,
-      row.ITEM_NAME,
-      row.ITEM_DESC,
-      row.fgName,
-      row.FG_NAME,
-      row.rmName,
-      row.RM_NAME,
-      row.msName,
-      row.MS_NAME,
-    );
+  const getWOIssueItemName = (row = {}) => row.itemName || "";
 
   const normalizeWODetailRow = (row = {}, index = 0) => {
-    const requiredQtyValue = getFirstValue(
-      row.requiredQty,
-      row.REQUIRED_QTY,
-      row.quantity,
-      row.QUANTITY,
-      row.qty,
-      row.QTY,
-      row.qtyNeeded,
-      row.QTY_NEEDED,
-      0,
-    );
-    const issuedQtyValue = getFirstValue(row.issuedQty, row.ISSUED_QTY, row.qtyIssued, row.QTY_ISSUED, 0);
-    const explicitRemainingQty = getFirstValue(
-      row.unservedQty,
-      row.UNSERVED_QTY,
-      row.remainingQty,
-      row.REMAINING_QTY,
-      row.worQty,
-      row.WOR_QTY,
-      null,
-    );
+    const requiredQtyValue = getFirstValue(row.requiredQty, row.quantity, row.qtyNeeded, 0);
+    const issuedQtyValue = getFirstValue(row.issuedQty, 0);
+    const explicitRemainingQty = getFirstValue(row.unservedQty, row.remainingQty, row.worQty, null);
     const requiredQtyNum = parseFormattedNumber(requiredQtyValue) || 0;
     const issuedQtyNum = parseFormattedNumber(issuedQtyValue) || 0;
     const computedRemainingQty = Math.max(requiredQtyNum - issuedQtyNum, 0);
@@ -3225,20 +2773,20 @@ useEffect(() => {
         : hasExplicitRemainingQty && issuedQtyNum >= requiredQtyNum
           ? explicitRemainingQtyNum
           : computedRemainingQty;
-    const unitCostValue = getFirstValue(row.unitCost, row.unit_cost, row.UNIT_COST, row.woUnitCost, row.WO_UNITCOST) || 0;
+    const unitCostValue = getFirstValue(row.unitCost, row.woUnitcost) || 0;
     const itemAmountValue =
-      getFirstValue(row.itemAmount, row.item_amount, row.ITEM_AMOUNT, row.amount, row.AMOUNT) ||
+      getFirstValue(row.itemAmount, row.amount) ||
       (parseFormattedNumber(quantityValue || 0) || 0) * (parseFormattedNumber(unitCostValue || 0) || 0);
 
     return {
       ...row,
-      lnNo: getFirstValue(row.lnNo, row.lineNo, row.line_no, index + 1),
+      lnNo: getFirstValue(row.lnNo, row.lineNo, index + 1),
       itemCode: getWOIssueItemCode(row),
       itemName: getWOIssueItemName(row),
-      brandCode: getFirstValue(row.brandCode, row.brand_code, row.BRAND_CODE),
-      brandName: getFirstValue(row.brandName, row.brand_name, row.BRAND_NAME),
+      brandCode: (row.brandCode ?? ""),
+      brandName: (row.brandName ?? ""),
       categCode: getItemCategoryCode(row),
-      uomCode: getFirstValue(row.uomCode, row.uom_code, row.UOM_CODE),
+      uomCode: (row.uomCode ?? ""),
       quantity: formatNumber(quantityValue, 6),
       requiredQty: formatNumber(quantityValue, 6),
       originalRequiredQty: formatNumber(requiredQtyValue, 6),
@@ -3247,78 +2795,30 @@ useEffect(() => {
       unitCost: formatNumber(unitCostValue, 6),
       amount: formatNumber(itemAmountValue, 2),
       itemAmount: formatNumber(itemAmountValue, 2),
-      lotNo: getFirstValue(row.lotNo, row.lot_no, row.LOT_NO),
-      qstatCode: getFirstValue(row.qstatCode, row.qsCode, row.qstat_code, row.QSTAT_CODE),
-      itemStat: getFirstValue(row.itemStat, row.qstatCode, row.qsCode, row.qstat_code, row.QSTAT_CODE),
-      bbDate: formatDateOnly(getFirstValue(row.bbDate, row.bb_date, row.BB_DATE)),
-      qtyHand: formatNumber(getFirstValue(row.qtyHand, row.qty_hand, row.qtyOnHand, row.onHandQty, row.qtyAvailable, row.remainingAvailable, row.QTY_HAND, quantityValue), 6),
-      qtyOnHand: formatNumber(getFirstValue(row.qtyOnHand, row.qtyHand, row.onHandQty, row.qtyAvailable, row.remainingAvailable, row.qty_hand, row.QTY_ON_HAND, quantityValue), 6),
-      qtyPicked: formatNumber(getFirstValue(row.qtyPicked, row.quantityPicked, row.qty_picked, row.QTY_PICKED, 0), 6),
-      quantityPicked: formatNumber(getFirstValue(row.quantityPicked, row.qtyPicked, row.qty_picked, row.QTY_PICKED, 0), 6),
-      balance: formatNumber(getFirstValue(row.balance, row.BALANCE, Math.max((parseFormattedNumber(quantityValue) || 0) - (parseFormattedNumber(getFirstValue(row.qtyPicked, row.quantityPicked, 0)) || 0), 0)), 6),
+      lotNo: (row.lotNo ?? ""),
+      qstatCode: getFirstValue(row.qstatCode),
+      itemStat: getFirstValue(row.itemStat, row.qstatCode),
+      bbDate: formatDateOnly((row.bbDate ?? "")),
+      qtyHand: formatNumber(getFirstValue(row.qtyHand, row.qtyOnHand, row.qtyAvailable, quantityValue), 6),
+      qtyOnHand: formatNumber(getFirstValue(row.qtyOnHand, row.qtyHand, row.qtyAvailable, quantityValue), 6),
+      qtyPicked: formatNumber(getFirstValue(row.qtyPicked, row.quantityPicked, 0), 6),
+      quantityPicked: formatNumber(getFirstValue(row.quantityPicked, row.qtyPicked, 0), 6),
+      balance: formatNumber(getFirstValue(row.balance, Math.max((parseFormattedNumber(quantityValue) || 0) - (parseFormattedNumber(getFirstValue(row.qtyPicked, row.quantityPicked, 0)) || 0), 0)), 6),
       pickingAllocations: Array.isArray(row.pickingAllocations) ? row.pickingAllocations : [],
       ...getDetailStockLocation(row),
-      acctCode: getFirstValue(
-        row.wipAcct,
-        row.wip_acct,
-        row.WIP_ACCT,
-        row.wipAcctCode,
-        row.wipacctCode,
-        row.wipacct_code,
-        row.WIPACCT_CODE,
-        row.drAcctCode,
-        row.acctCode,
-        row.acct_code,
-        row.invAcctCode,
-        row.invacctCode,
-        row.invacct_code,
-        row.INVACCT_CODE,
-        row.invAcct,
-        row.inv_acct,
-      ),
-      drAcctCode: getFirstValue(
-        row.wipAcct,
-        row.wip_acct,
-        row.WIP_ACCT,
-        row.wipAcctCode,
-        row.wipacctCode,
-        row.wipacct_code,
-        row.WIPACCT_CODE,
-        row.drAcctCode,
-        row.acctCode,
-        row.acct_code,
-        row.invAcctCode,
-        row.invacctCode,
-        row.invacct_code,
-        row.INVACCT_CODE,
-        row.invAcct,
-        row.inv_acct,
-      ),
-      drAcctName: getFirstValue(
-        row.wipAcctName,
-        row.wip_acct_name,
-        row.WIP_ACCT_NAME,
-        row.wipacctName,
-        row.WIPACCT_NAME,
-        row.drAcctName,
-        row.acctName,
-        row.acct_name,
-        row.invAcctName,
-        row.invacctName,
-        row.invacct_name,
-        row.INVACCT_NAME,
-      ),
-      invAcct: getFirstValue(row.invAcct, row.inv_acct, row.INV_ACCT, row.invAcctCode, row.invacctCode, row.invacct_code, row.INVACCT_CODE),
-      invAcctCode: getFirstValue(row.invAcctCode, row.invacctCode, row.invacct_code, row.INVACCT_CODE, row.invAcct, row.inv_acct),
-      invAcctName: getFirstValue(row.invAcctName, row.invacctName, row.invacct_name, row.INVACCT_NAME),
-      wipAcct: getFirstValue(row.wipAcct, row.wip_acct, row.WIP_ACCT, row.wipAcctCode, row.wipacctCode, row.wipacct_code, row.WIPACCT_CODE),
-      wipAcctName: getFirstValue(row.wipAcctName, row.wip_acct_name, row.WIP_ACCT_NAME, row.wipacctName, row.WIPACCT_NAME),
-      rcCode: getFirstValue(row.rcCode, row.rc_code, state.rcCode),
-      slTypeCode: getFirstValue(row.slTypeCode, row.sltypeCode, row.sltype_code),
-      sltypeCode: getFirstValue(row.sltypeCode, row.slTypeCode, row.sltype_code),
-      slCode: getFirstValue(row.slCode, row.sl_code),
-      groupId: getFirstValue(row.groupId, row.group_id),
-      uniqueKey: getFirstValue(row.uniqueKey, row.unique_key),
+      acctCode: getFirstValue(row.wipAcct, row.drAcctCode, row.acctCode),
+      drAcctCode: getFirstValue(row.wipAcct, row.drAcctCode, row.acctCode),
+      drAcctName: getFirstValue(row.wipAcctName, row.drAcctName),
+      invAcctCode: (row.invAcctCode ?? ""),
+      invAcctName: (row.invAcctName ?? ""),
+      wipAcct: row.wipAcct || "",
+      wipAcctName: (row.wipAcctName ?? ""),
+      rcCode: getFirstValue(row.rcCode, state.rcCode),
+      slTypeCode: (row.slTypeCode ?? ""),
+      sltypeCode: (row.slTypeCode ?? ""),
+      slCode: (row.slCode ?? ""),
+      groupId: (row.groupId ?? ""),
+      uniqueKey: (row.uniqueKey ?? ""),
       operation: row.operation || "S",
     };
   };
@@ -3334,11 +2834,9 @@ useEffect(() => {
   ], []);
 
   const parseCJOReference = (response) => {
-    const parsed = parseWOGetResponse(response);
-    return {
-      header: parsed?.header || {},
-      details: Array.isArray(parsed?.details) ? parsed.details : [],
-    };
+    // FGISController.cjoDetail returns the SQL result envelope, unlike WOController.get.
+    const header = JSON.parse(response?.data?.[0]?.result || "{}");
+    return { header, details: Array.isArray(header.dt1) ? header.dt1 : [] };
   };
 
   const handleOpenCJOLookup = async () => {
@@ -3358,7 +2856,7 @@ useEffect(() => {
       });
       const rows = parseLookupResultRows(response).map((row) => ({
         ...row,
-        groupId: getFirstValue(row.groupId, row.cjoId, row.CJO_ID, row.cjoNo),
+        groupId: getFirstValue(row.groupId, row.cjoId, row.cjoNo),
       }));
 
       updateState({
@@ -3382,8 +2880,8 @@ useEffect(() => {
     try {
       const response = await postRequest("getFGISCJODetail", {
         branchCode: state.branchCode,
-        cjoId: getFirstValue(selected.cjoId, selected.CJO_ID, selected.groupId),
-        cjoNo: getFirstValue(selected.cjoNo, selected.CJO_NO),
+        cjoId: getFirstValue(selected.cjoId, selected.groupId),
+        cjoNo: (selected.cjoNo ?? ""),
         whouseCode: state.WHcode,
         locCode: state.locCode,
         rcCode: state.rcCode,
@@ -3404,63 +2902,59 @@ useEffect(() => {
 
       const rows = await Promise.all(sourceDetails.map(async (part, index) => {
         const remainingQty = parseFormattedNumber(
-          getFirstValue(part.remainingQty, part.cjoRemainingQty, part.REMAINING_QTY, 0)
+          getFirstValue(part.remainingQty, part.cjoRemainingQty, 0)
         ) || 0;
 
         const inventoryRow = await fetchInventoryLookupRowForItem({
           ...part,
-          itemCode: getFirstValue(part.itemCode, part.itemNo, part.ITEM_CODE, part.ITEM_NO),
+          itemCode: (part.itemCode ?? ""),
           invType: "FG",
-          whouseCode: getFirstValue(part.whouseCode, part.whCode, state.WHcode),
-          locCode: getFirstValue(part.locCode, part.locationCode, state.locCode),
-          lotNo: getFirstValue(part.lotNo, part.LOT_NO),
-          bbDate: getFirstValue(part.bbDate, part.BB_DATE),
-          qstatCode: getFirstValue(part.qstatCode, part.itemStat, part.QSTAT_CODE),
-          stockUniqueKey: getFirstValue(part.stockUniqueKey, part.uniqueKey, part.STOCK_UNIQUE_KEY),
+          whouseCode: getFirstValue(part.whouseCode, state.WHcode),
+          locCode: getFirstValue(part.locCode, state.locCode),
+          lotNo: (part.lotNo ?? ""),
+          bbDate: (part.bbDate ?? ""),
+          qstatCode: part.qstatCode || "",
+          stockUniqueKey: getFirstValue(part.stockUniqueKey, part.uniqueKey),
         });
 
         const stockQty = parseFormattedNumber(
-          getFirstValue(
-            inventoryRow.qtyHand, inventoryRow.qtyOnHand, inventoryRow.QTY_HAND, inventoryRow.QTY_ON_HAND,
-            part.cjoQtyOnHand, part.qtyOnHand, part.QTY_ONHAND,
-            0
-          )
+          getFirstValue(inventoryRow.qtyHand, inventoryRow.qtyOnHand, part.cjoQtyOnHand, part.qtyOnHand, 0)
         ) || 0;
         const issueQty = Math.min(remainingQty, stockQty);
         const inventoryUnitCost =
-          parseFormattedNumber(getFirstValue(inventoryRow.unitCost, inventoryRow.UNIT_COST, 0)) || 0;
+          parseFormattedNumber(getFirstValue(inventoryRow.unitCost, 0)) || 0;
         const cjoUnitCost =
-          parseFormattedNumber(getFirstValue(part.unitCost, part.unit_cost, part.UNIT_COST, 0)) || 0;
+          parseFormattedNumber(getFirstValue(part.unitCost, 0)) || 0;
         const unitCost = inventoryUnitCost > 0 ? inventoryUnitCost : cjoUnitCost;
 
         const baseRow = {
           ...part,
           ...inventoryRow,
           lnNo: index + 1,
-          itemCode: getFirstValue(part.itemCode, part.itemNo, part.ITEM_CODE, part.ITEM_NO),
-          itemName: getFirstValue(part.itemName, part.itemDesc, part.ITEM_NAME, part.ITEM_DESC),
-          categCode: getFirstValue(part.categCode, inventoryRow.categCode, inventoryRow.CATEG_CODE),
-          uomCode: getFirstValue(part.uomCode, part.UOM_CODE, inventoryRow.uomCode),
+          itemCode: (part.itemCode ?? ""),
+          itemName: (part.itemName ?? ""),
+          categCode: getFirstValue(part.categCode, inventoryRow.categCode),
+          uomCode: getFirstValue(part.uomCode, inventoryRow.uomCode),
           quantity: formatNumber(issueQty, 6),
           unitCost: formatNumber(unitCost, 6),
           amount: formatNumber(issueQty * unitCost, 2),
           itemAmount: formatNumber(issueQty * unitCost, 2),
           qtyHand: formatNumber(stockQty, 6),
           qtyOnHand: formatNumber(stockQty, 6),
-          whouseCode: getFirstValue(part.whouseCode, part.whCode, inventoryRow.whouseCode, inventoryRow.whCode, state.WHcode),
+          whouseCode: getFirstValue(part.whouseCode, inventoryRow.whouseCode, state.WHcode),
           whouseName: getFirstValue(part.whouseName, inventoryRow.whouseName, inventoryRow.whName, state.WHname),
-          locCode: getFirstValue(part.locCode, part.locationCode, inventoryRow.locCode, state.locCode),
+          locCode: getFirstValue(part.locCode, inventoryRow.locCode, state.locCode),
           locName: getFirstValue(part.locName, inventoryRow.locName, inventoryRow.locationName, state.locName),
-          lotNo: getFirstValue(part.lotNo, inventoryRow.lotNo, inventoryRow.LOT_NO),
-          bbDate: formatDateOnly(getFirstValue(part.bbDate, inventoryRow.bbDate, inventoryRow.BB_DATE)),
-          qstatCode: getFirstValue(part.qstatCode, part.itemStat, inventoryRow.qstatCode, inventoryRow.itemStat, inventoryRow.QSTAT_CODE),
-          itemStat: getFirstValue(part.qstatCode, part.itemStat, inventoryRow.qstatCode, inventoryRow.itemStat, inventoryRow.QSTAT_CODE),
-          uniqueKey: getFirstValue(part.stockUniqueKey, part.uniqueKey, inventoryRow.uniqueKey, inventoryRow.unique_key),
+          lotNo: getFirstValue(part.lotNo, inventoryRow.lotNo),
+          bbDate: formatDateOnly(getFirstValue(part.bbDate, inventoryRow.bbDate)),
+          qstatCode: getFirstValue(part.qstatCode, inventoryRow.qstatCode),
+          itemStat: getFirstValue(part.qstatCode, inventoryRow.qstatCode),
+          uniqueKey: getFirstValue(part.stockUniqueKey, inventoryRow.uniqueKey),
           rcCode: state.rcCode || "",
           cjoId: getFirstValue(part.cjoId, cjoHeader.cjoId, selected.cjoId),
-          cjoLineNo: getFirstValue(part.cjoLineNo, part.lnNo, part.lineNo),
+          cjoLineNo: part.cjoLineNo,
           cjoRemainingQty: formatNumber(remainingQty, 6),
-          groupId: `CJO_LINE:${getFirstValue(part.cjoLineNo, part.lnNo, part.lineNo, index + 1)}`,
+          groupId: `CJO_LINE:${part.cjoLineNo}`,
           operation: "S",
         };
 
@@ -3507,7 +3001,7 @@ useEffect(() => {
   const normalizeFGWOLookupIssueRows = (rows = []) =>
     (Array.isArray(rows) ? rows : [])
       .map((row, index) => {
-        const originalLineNo = getFirstValue(row.lnNo, row.lineNo, row.line_no, row.LINE_NO, index + 1);
+        const originalLineNo = getFirstValue(row.lnNo, row.lineNo, index + 1);
         const normalizedRow = normalizeWODetailRow(row, index);
 
         return {
@@ -3526,7 +3020,7 @@ useEffect(() => {
     const rows = Array.isArray(detailRowsFromResponse)
       ? detailRowsFromResponse
       : header?.dt1 || header?.details || header?.detailRows || [];
-    const woStatus = String(getFirstValue(header.woStatus, header.WO_STATUS)).toUpperCase();
+    const woStatus = String((header.woStatus ?? "")).toUpperCase();
 
     if (woStatus && !["O", "R"].includes(woStatus)) {
       Swal.fire({
@@ -3537,7 +3031,7 @@ useEffect(() => {
       return;
     }
 
-    const selectedWoNo = getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) || state.woNo;
+    const selectedWoNo = (header.woNo ?? "") || state.woNo;
     const normalizedRowsBase = Array.isArray(rows)
       ? rows.map((row, index) => normalizeWODetailRow(row, index))
       : state.detailRows;
@@ -3564,12 +3058,12 @@ useEffect(() => {
     updateTotalsDisplay(totalQty);
     updateState({
       woNo: selectedWoNo,
-      bomCode: getFirstValue(header.bomCode, header.BOM_CODE),
-      bomItemCode: getFirstValue(header.bomItemCode, header.BOM_ITEM_CODE, header.itemCode, header.ITEM_CODE),
-      bomItemName: getFirstValue(header.bomItemName, header.BOM_ITEM_NAME, header.itemName, header.itemDesc, header.ITEM_NAME, header.ITEM_DESC),
-      bomUomCode: getFirstValue(header.bomUomCode, header.BOM_UOM_CODE, header.uomCode, header.UOM_CODE),
+      bomCode: (header.bomCode ?? ""),
+      bomItemCode: getFirstValue(header.bomItemCode, header.itemCode),
+      bomItemName: getFirstValue(header.bomItemName, header.itemName),
+      bomUomCode: getFirstValue(header.bomUomCode, header.uomCode),
       isOpenReferenceWO: true,
-      remarks: getFirstValue(header.remarks, header.particular, header.PARTICULAR) || state.remarks,
+      remarks: getFirstValue(header.remarks, header.particular) || state.remarks,
       detailRows: normalizedRows.map((row, index) => ({ ...row, lnNo: index + 1 })),
       detailRowsGL: [],
       showWOLookup: false,
@@ -3578,14 +3072,14 @@ useEffect(() => {
   };
 
   const getWODetailIdentity = (row = {}, index = 0) => {
-    const groupId = getFirstValue(row.groupId, row.group_id, row.GROUP_ID);
+    const groupId = (row.groupId ?? "");
     if (groupId) return `group:${groupId}`;
 
-    const uniqueKey = getFirstValue(row.uniqueKey, row.unique_key, row.UNIQUE_KEY);
+    const uniqueKey = (row.uniqueKey ?? "");
     if (uniqueKey) return `key:${uniqueKey}`;
 
-    const lineNo = getFirstValue(row.lnNo, row.lineNo, row.line_no, row.LINE_NO, index + 1);
-    const itemCode = getFirstValue(row.itemCode, row.item_code, row.ITEM_CODE);
+    const lineNo = getFirstValue(row.lnNo, row.lineNo, index + 1);
+    const itemCode = (row.itemCode ?? "");
     return `line:${lineNo}|item:${itemCode}`;
   };
 
@@ -3609,42 +3103,34 @@ useEffect(() => {
     );
 
   const buildWOReferenceFGRow = async (header = {}, issueItems = []) => {
-    const quantityValue = getFirstValue(
-      header.quantity,
-      header.QUANTITY,
-      header.woQty,
-      header.WO_QTY,
-      header.remainingQty,
-      header.REMAINING_QTY,
-      0,
-    );
-    const unitCostValue = getFirstValue(header.unitCost, header.UNIT_COST, header.woUnitCost, header.WO_UNITCOST, 0);
+    const quantityValue = getFirstValue(header.quantity, header.woQty, header.remainingQty, 0);
+    const unitCostValue = getFirstValue(header.unitCost, header.woUnitcost, 0);
     const pickedIssueItems = getPickedWOIssueItems(issueItems);
     const pickingAllocations = pickedIssueItems.flatMap((row) =>
       Array.isArray(row.pickingAllocations) ? row.pickingAllocations : []
     );
     const baseRow = {
-      woNo: getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO),
-      itemCode: getFirstValue(header.itemCode, header.item_code, header.ITEM_CODE, header.fgCode, header.FG_CODE),
-      itemName: getFirstValue(header.itemName, header.itemDesc, header.item_name, header.ITEM_NAME, header.ITEM_DESC, header.fgName, header.FG_NAME),
-      brandCode: getFirstValue(header.brandCode, header.brand_code, header.BRAND_CODE),
-      brandName: getFirstValue(header.brandName, header.brand_name, header.BRAND_NAME),
+      woNo: (header.woNo ?? ""),
+      itemCode: (header.itemCode ?? ""),
+      itemName: (header.itemName ?? ""),
+      brandCode: (header.brandCode ?? ""),
+      brandName: (header.brandName ?? ""),
       categCode: getItemCategoryCode(header),
-      uomCode: getFirstValue(header.uomCode, header.uom_code, header.UOM_CODE),
+      uomCode: (header.uomCode ?? ""),
       quantity: formatNumber(quantityValue, 6),
       unitCost: formatNumber(unitCostValue, 6),
       amount: formatNumber((parseFormattedNumber(quantityValue) || 0) * (parseFormattedNumber(unitCostValue) || 0), 2),
       itemAmount: formatNumber((parseFormattedNumber(quantityValue) || 0) * (parseFormattedNumber(unitCostValue) || 0), 2),
-      qtyOnHand: formatNumber(getFirstValue(header.qtyOnHand, header.qtyHand, header.QTY_ON_HAND, header.QTY_HAND, quantityValue), 6),
-      qtyHand: formatNumber(getFirstValue(header.qtyHand, header.qtyOnHand, header.QTY_HAND, header.QTY_ON_HAND, quantityValue), 6),
-      whouseCode: getFirstValue(header.whouseCode, header.whCode, header.WH_CODE, state.WHcode),
+      qtyOnHand: formatNumber(getFirstValue(header.qtyOnHand, header.qtyHand, quantityValue), 6),
+      qtyHand: formatNumber(getFirstValue(header.qtyHand, header.qtyOnHand, quantityValue), 6),
+      whouseCode: getFirstValue(header.whouseCode, header.whCode, state.WHcode),
       whouseName: getFirstValue(header.whouseName, header.whName, state.WHname),
-      locCode: getFirstValue(header.locCode, header.LOC_CODE, state.locCode),
-      locName: getFirstValue(header.locName, header.LOC_NAME, state.locName),
+      locCode: getFirstValue(header.locCode, state.locCode),
+      locName: getFirstValue(header.locName, state.locName),
       rcCode: state.rcCode || "",
       slCode: "",
-      groupId: getFirstValue(header.groupId, header.group_id, header.woId, header.WO_ID),
-      uniqueKey: getFirstValue(header.uniqueKey, header.unique_key),
+      groupId: getFirstValue(header.groupId, header.woId),
+      uniqueKey: (header.uniqueKey ?? ""),
       woIssueItems: pickedIssueItems,
       pickingAllocations,
       operation: "S",
@@ -3654,33 +3140,24 @@ useEffect(() => {
 
   const getWOIssuePickedQty = (item = {}, allocations = []) => {
     const pickedFromItem =
-      parseFormattedNumber(getFirstValue(item.qtyPicked, item.quantityPicked, item.qty_picked, item.QTY_PICKED, 0)) || 0;
+      parseFormattedNumber(getFirstValue(item.qtyPicked, item.quantityPicked, 0)) || 0;
 
     if (pickedFromItem > 0) return pickedFromItem;
 
     return (Array.isArray(allocations) ? allocations : []).reduce(
-      (sum, row) => sum + (parseFormattedNumber(getFirstValue(row.pickQty, row.qtyPicked, row.QTY_PICKED, 0)) || 0),
+      (sum, row) => sum + (parseFormattedNumber(getFirstValue(row.pickQty, row.qtyPicked, 0)) || 0),
       0,
     );
   };
 
   const getWOIssueApplyIdentity = (item = {}, index = 0) => {
-    const groupId = getFirstValue(item.groupId, item.group_id, item.GROUP_ID);
+    const groupId = (item.groupId ?? "");
     if (groupId) return `woissue:group:${groupId}`;
 
-    const uniqueKey = getFirstValue(item.uniqueKey, item.unique_key, item.UNIQUE_KEY);
+    const uniqueKey = (item.uniqueKey ?? "");
     if (uniqueKey) return `woissue:key:${uniqueKey}`;
 
-    const sourceLineNo = getFirstValue(
-      item.sourceWOLineNo,
-      item.sourceLineNo,
-      item.woLineNo,
-      item.originalLineNo,
-      item.lnNo,
-      item.lineNo,
-      item.line_no,
-      index + 1,
-    );
+    const sourceLineNo = getFirstValue(item.sourceWOLineNo, item.lnNo, index + 1);
     return `woissue:line:${sourceLineNo}|item:${getWOIssueItemCode(item)}`;
   };
 
@@ -3688,28 +3165,11 @@ useEffect(() => {
     (Array.isArray(allocations) ? allocations : []).reduce((total, allocation) => {
       const pickedQty =
         parseFormattedNumber(
-          getFirstValue(
-            allocation.pickQty,
-            allocation.pickedQty,
-            allocation.quantityPicked,
-            allocation.qtyPicked,
-            allocation.qty,
-            0,
-          ),
+          allocation.pickQty ?? 0,
         ) || 0;
       const unitCost =
         parseFormattedNumber(
-          getFirstValue(
-            allocation.unitCost,
-            allocation.unit_cost,
-            allocation.UNIT_COST,
-            allocation.wac,
-            allocation.WAC,
-            allocation.cost,
-            allocation.itemCost,
-            allocation.unitPrice,
-            0,
-          ),
+          allocation.unitCost ?? allocation.wac ?? 0,
         ) || 0;
 
       return total + pickedQty * unitCost;
@@ -3719,11 +3179,11 @@ useEffect(() => {
     const allocations = Array.isArray(item.pickingAllocations) && item.pickingAllocations.length
       ? item.pickingAllocations
       : (Array.isArray(inventoryRows) ? inventoryRows : []).filter((row) =>
-          (parseFormattedNumber(getFirstValue(row.pickQty, row.qtyPicked, row.QTY_PICKED, 0)) || 0) > 0
+          (parseFormattedNumber(getFirstValue(row.pickQty, row.qtyPicked, 0)) || 0) > 0
         );
     const pickedQty = getWOIssuePickedQty(item, allocations);
     const allocationAmount = getWOIssueAllocationAmount(allocations);
-    const itemUnitCostValue = getFirstValue(item.unitCost, item.unit_cost, item.UNIT_COST, item.woUnitCost, item.WO_UNITCOST, 0);
+    const itemUnitCostValue = getFirstValue(item.unitCost, item.woUnitcost, 0);
     const unitCostValue =
       pickedQty > 0 && allocationAmount > 0
         ? allocationAmount / pickedQty
@@ -3739,23 +3199,23 @@ useEffect(() => {
         quantity: pickedQty,
         qtyPicked: pickedQty,
         quantityPicked: pickedQty,
-        qtyHand: getFirstValue(item.qtyHand, item.qtyOnHand, item.onHandQty, item.QTY_HAND, item.QTY_ON_HAND, pickedQty),
-        qtyOnHand: getFirstValue(item.qtyOnHand, item.qtyHand, item.onHandQty, item.QTY_ON_HAND, item.QTY_HAND, pickedQty),
+        qtyHand: getFirstValue(item.qtyHand, item.qtyOnHand, pickedQty),
+        qtyOnHand: getFirstValue(item.qtyOnHand, item.qtyHand, pickedQty),
         unitCost: unitCostValue,
         unit_cost: unitCostValue,
         amount: allocationAmount || pickedQty * (parseFormattedNumber(unitCostValue) || 0),
         itemAmount: allocationAmount || pickedQty * (parseFormattedNumber(unitCostValue) || 0),
-        lotNo: getFirstValue(firstAllocation.lotNo, firstAllocation.LOT_NO, item.lotNo, item.LOT_NO),
+        lotNo: getFirstValue(firstAllocation.lotNo, item.lotNo),
         qstatCode: getFirstValue(firstAllocation.qualityStatus, firstAllocation.qstatCode, firstAllocation.qcStatus, item.qstatCode, item.itemStat),
         itemStat: getFirstValue(firstAllocation.qualityStatus, firstAllocation.qstatCode, firstAllocation.qcStatus, item.itemStat, item.qstatCode),
-        bbDate: getFirstValue(firstAllocation.bestBeforeDate, firstAllocation.bbDate, firstAllocation.BB_DATE, item.bbDate, item.BB_DATE),
+        bbDate: getFirstValue(firstAllocation.bestBeforeDate, firstAllocation.bbDate, item.bbDate),
         ...(allocationLocation.whouseCode || allocationLocation.locCode ? allocationLocation : itemLocation),
       },
       selectedIndex,
     );
     const enrichedRow = await resolveDetailRowAccount({
       ...normalizedItem,
-      woNo: getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO),
+      woNo: (header.woNo ?? ""),
       sourceWOLineNo: getFirstValue(item.sourceWOLineNo, item.sourceLineNo, item.woLineNo, item.lnNo, item.lineNo, selectedIndex + 1),
       sourceWOIssueIdentity: getWOIssueApplyIdentity(item, selectedIndex),
       sourceWOIssueItemCode: getWOIssueItemCode(item),
@@ -3789,7 +3249,7 @@ useEffect(() => {
     if (pickedQty <= 0) return false;
 
     const selectedWoNo =
-      getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) ||
+      (header.woNo ?? "") ||
       state.woNo;
     const pickedRow = await buildWOReferenceIssueDetailRow(header, item, selectedIndex, inventoryRows);
     const headerValues = getWOIssueHeaderValues(header, pickedRow, state);
@@ -3808,12 +3268,12 @@ useEffect(() => {
     updateState({
       ...headerValues,
       woNo: selectedWoNo,
-      bomCode: getFirstValue(header.bomCode, header.BOM_CODE),
-      bomItemCode: getFirstValue(header.bomItemCode, header.BOM_ITEM_CODE, header.itemCode, header.ITEM_CODE),
-      bomItemName: getFirstValue(header.bomItemName, header.BOM_ITEM_NAME, header.itemName, header.itemDesc, header.ITEM_NAME, header.ITEM_DESC),
-      bomUomCode: getFirstValue(header.bomUomCode, header.BOM_UOM_CODE, header.uomCode, header.UOM_CODE),
+      bomCode: (header.bomCode ?? ""),
+      bomItemCode: getFirstValue(header.bomItemCode, header.itemCode),
+      bomItemName: getFirstValue(header.bomItemName, header.itemName),
+      bomUomCode: getFirstValue(header.bomUomCode, header.uomCode),
       isOpenReferenceWO: true,
-      remarks: getFirstValue(header.remarks, header.particular, header.PARTICULAR) || state.remarks,
+      remarks: getFirstValue(header.remarks, header.particular) || state.remarks,
       detailRows: numberedRows,
       detailRowsGL: [],
       showWOLookup: remainingIssueItems.length > 0,
@@ -3827,7 +3287,7 @@ useEffect(() => {
   const applyPickedWOReferenceItem = async (header, issueItems = []) => {
     if (!header) return;
 
-    const woStatus = String(getFirstValue(header.woStatus, header.WO_STATUS)).toUpperCase();
+    const woStatus = String((header.woStatus ?? "")).toUpperCase();
     if (woStatus && !["O", "R"].includes(woStatus)) {
       Swal.fire({
         icon: "warning",
@@ -3838,7 +3298,7 @@ useEffect(() => {
     }
 
     const selectedWoNo =
-      getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) ||
+      (header.woNo ?? "") ||
       state.woNo;
     const pickedRow = await buildWOReferenceFGRow(header, issueItems);
     const headerValues = getWOIssueHeaderValues(header, pickedRow, state);
@@ -3847,7 +3307,7 @@ useEffect(() => {
     let didReplace = false;
 
     const mergedRows = currentRows.map((row, index) => {
-      const rowWoNo = getFirstValue(row.woNo, row.WO_NO, row.wo_no);
+      const rowWoNo = (row.woNo ?? "");
       if ((rowWoNo ? `wo:${rowWoNo}` : getWODetailIdentity(row, index)) !== pickedIdentity) return row;
       didReplace = true;
       return {
@@ -3872,12 +3332,12 @@ useEffect(() => {
     updateState({
       ...headerValues,
       woNo: selectedWoNo,
-      bomCode: getFirstValue(header.bomCode, header.BOM_CODE),
-      bomItemCode: getFirstValue(header.bomItemCode, header.BOM_ITEM_CODE, header.itemCode, header.ITEM_CODE),
-      bomItemName: getFirstValue(header.bomItemName, header.BOM_ITEM_NAME, header.itemName, header.itemDesc, header.ITEM_NAME, header.ITEM_DESC),
-      bomUomCode: getFirstValue(header.bomUomCode, header.BOM_UOM_CODE, header.uomCode, header.UOM_CODE),
+      bomCode: (header.bomCode ?? ""),
+      bomItemCode: getFirstValue(header.bomItemCode, header.itemCode),
+      bomItemName: getFirstValue(header.bomItemName, header.itemName),
+      bomUomCode: getFirstValue(header.bomUomCode, header.uomCode),
       isOpenReferenceWO: true,
-      remarks: getFirstValue(header.remarks, header.particular, header.PARTICULAR) || state.remarks,
+      remarks: getFirstValue(header.remarks, header.particular) || state.remarks,
       detailRows: numberedRows,
       detailRowsGL: [],
     });
@@ -3888,8 +3348,8 @@ useEffect(() => {
     const selectedWoNo =
       typeof selectedWO === "string"
         ? selectedWO
-        : getFirstValue(selectedWO?.woNo, selectedWO?.WO_NO, selectedWO?.WoNo, selectedWO?.WONo, selectedWO?.wo_no, selectedWO?.worNo, selectedWO?.WOR_NO);
-    const selectedBranchCode = getFirstValue(selectedWO?.branchCode, selectedWO?.BRANCH_CODE) || state.branchCode;
+        : (selectedWO?.woNo ?? "");
+    const selectedBranchCode = (selectedWO?.branchCode ?? "") || state.branchCode;
 
     if (!selectedBranchCode) {
       Swal.fire({ icon: "info", title: "Branch Required", text: "Please select a branch first before opening Reference WO." });
@@ -3906,7 +3366,7 @@ useEffect(() => {
     const response = await postRequest("getWO", {
       branchCode: selectedBranchCode,
       woNo: woNoToLoad,
-      woId: getFirstValue(selectedWO?.woId, selectedWO?.WO_ID),
+      woId: (selectedWO?.woId ?? ""),
       whouseCode: state.WHcode,
       locCode: state.locCode,
     });
@@ -3926,7 +3386,7 @@ useEffect(() => {
       header: {
         ...selectedWO,
         ...header,
-        woNo: getFirstValue(header.woNo, header.WO_NO, header.WoNo, header.WONo, header.wo_no, header.worNo, header.WOR_NO) || woNoToLoad,
+        woNo: (header.woNo ?? "") || woNoToLoad,
         branchCode: selectedBranchCode,
       },
       details,
@@ -3980,12 +3440,12 @@ useEffect(() => {
 
   const handleSelectWOLookupPreview = async (row) => {
     if (!row || isFormDisabled) return;
-    updateState({ remarks: getFirstValue(row.remarks, row.REMARKS, row.particular, row.PARTICULAR, state.remarks) });
+    updateState({ remarks: getFirstValue(row.remarks, row.particular, state.remarks) });
 
     if (row?.dt1 || row?.details || row?.detailRows) {
       const rows = row?.dt1 || row?.details || row?.detailRows || [];
       const normalized = normalizeFGWOLookupIssueRows(rows);
-      woRequirementSourceRef.current = { woNo: getFirstValue(row.woNo, row.WO_NO), rows: normalized };
+      woRequirementSourceRef.current = { woNo: (row.woNo ?? ""), rows: normalized };
       setWOLookupIssueItems(normalized);
       setWOLookupInventoryRows([]);
       return;
@@ -3999,9 +3459,9 @@ useEffect(() => {
         ? reference.details
         : reference?.header?.dt1 || reference?.header?.details || reference?.header?.detailRows || [];
 
-      updateState({ remarks: getFirstValue(reference?.header?.remarks, reference?.header?.REMARKS, reference?.header?.particular, row.remarks, row.particular, state.remarks) });
+      updateState({ remarks: getFirstValue(reference?.header?.remarks, reference?.header?.particular, row.remarks, row.particular, state.remarks) });
       const normalized = normalizeFGWOLookupIssueRows(rows);
-      woRequirementSourceRef.current = { woNo: getFirstValue(reference?.header?.woNo, row.woNo, row.WO_NO), rows: normalized };
+      woRequirementSourceRef.current = { woNo: getFirstValue(reference?.header?.woNo, row.woNo), rows: normalized };
       setWOLookupIssueItems(normalized);
       setWOLookupInventoryRows([]);
     } catch (error) {
@@ -4103,7 +3563,7 @@ useEffect(() => {
     if (isFormDisabled) return false;
     if (action === "auto-pick-all") {
       if (!workOrder || !picks.length) return false;
-      const selectedWoNo = getFirstValue(workOrder.woNo, workOrder.WO_NO);
+      const selectedWoNo = (workOrder.woNo ?? "");
       let currentRows = Array.isArray(state.detailRows) ? [...state.detailRows] : [];
       if (state.woNo && state.woNo !== selectedWoNo && currentRows.length) {
         const result = await Swal.fire({ title: "Change Work Order?", text: "Existing item details will be replaced.", icon: "warning", showCancelButton: true });
@@ -4121,10 +3581,10 @@ useEffect(() => {
       const appliedIndices = new Set(picks.map(job => job.selectedItemIndex));
       const remaining = (issueItems || woLookupIssueItems).filter((_, index) => !appliedIndices.has(index));
       updateState({ ...headerValues, woNo: selectedWoNo,
-        bomCode: getFirstValue(workOrder.bomCode, workOrder.BOM_CODE),
-        bomItemCode: getFirstValue(workOrder.bomItemCode, workOrder.itemCode, workOrder.ITEM_CODE),
-        bomItemName: getFirstValue(workOrder.bomItemName, workOrder.itemName, workOrder.ITEM_NAME),
-        bomUomCode: getFirstValue(workOrder.bomUomCode, workOrder.uomCode, workOrder.UOM_CODE),
+        bomCode: (workOrder.bomCode ?? ""),
+        bomItemCode: getFirstValue(workOrder.bomItemCode, workOrder.itemCode),
+        bomItemName: getFirstValue(workOrder.bomItemName, workOrder.itemName),
+        bomUomCode: getFirstValue(workOrder.bomUomCode, workOrder.uomCode),
         isOpenReferenceWO: true, detailRows: numberedRows, detailRowsGL: [], showWOLookup: remaining.length > 0 });
       updateTotalsDisplay(numberedRows.reduce((sum, row) => sum + (parseFormattedNumber(row.quantity) || 0), 0));
       setWOLookupIssueItems(remaining);
@@ -4531,7 +3991,7 @@ useEffect(() => {
           })}
         </td>
       ),
-      whouseCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("whouseCode", { readOnly: true, value: getFirstValue(row.whouseName, row.whName, row.whouseCode) })}</td>,
+      whouseCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("whouseCode", { readOnly: true, value: getFirstValue(row.whouseName, row.whouseCode) })}</td>,
       locCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("locCode", { readOnly: true, value: getFirstValue(row.locName, row.locCode) })}</td>,
       drAcctCode: () => lookupCell("drAcctCode", row.drAcctCode || "", () => updateState({ selectedRowIndex: index, showAccountModal: true, accountModalSource: "drAcct" })),
       rcCode: () => <td key={columnKey} className="global-tran-td-ui" style={style}>{textInput("rcCode", { readOnly: rowLocked, value: row.rcCode || rcCode || "" })}</td>,
@@ -4716,7 +4176,7 @@ useEffect(() => {
 
 
 
-      {/* Page title and subheading */} 
+      {/* Page title and subheading */}
       <div className={`global-tran-header-ui ${isViewDocument ? "max-md:!mt-12 max-md:!pt-2 max-md:!pb-2" : ""}`}>
         <div className={`global-tran-headertext-div-ui ${isViewDocument ? "max-md:!mb-1" : ""}`}>
           <h1 className="global-tran-headertext-ui">{documentTitle}</h1>
@@ -4875,7 +4335,7 @@ useEffect(() => {
                   }
                 />
 
-                
+
 
                 <FieldRenderer
                   id="reqRcName"
@@ -5522,7 +4982,7 @@ useEffect(() => {
           moduleLabel="FGIS"
           documentID={documentID || ""}
           documentNo={documentNo || ""}
-          userCode={state.userCode || user?.USER_CODE || user?.userCode || ""}
+          userCode={state.userCode || user?.USER_CODE || ""}
           title="Search Work Order"
           subtitle="Open or released Work Orders with remaining quantity"
           noRecordMessage="No Work Order available for FGIS."
